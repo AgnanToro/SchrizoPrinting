@@ -17,10 +17,11 @@ import { whatsappUrl } from "@/lib/store/model";
 export function Brand() {
   return (
     <Link to="/" className="brand" aria-label="Schizo ScreenPrinting beranda">
-      <span className="brand-title">
-        SCHIZO<span className="brand-star">✳</span>
-      </span>
-      <span className="brand-sub">SCREENPRINTING STUDIO</span>
+      <img
+        src="/__l5e/assets-v1/Logo-Szhizo-cropped.png"
+        alt="Schizo ScreenPrinting"
+        className="brand-logo"
+      />
     </Link>
   );
 }
