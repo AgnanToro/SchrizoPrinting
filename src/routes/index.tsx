@@ -36,7 +36,7 @@ function Index() {
         />
         <div className="wrap hero-inner">
           <div className="hero-copy">
-            <div className="hero-eyebrow eyebrow">INDEPENDENT PRINTING STUDIO</div>
+            <div className="hero-eyebrow eyebrow">MADE TO PRINT. MADE TO WEAR.</div>
             <h1 className="display">
               SCHIZO.
               <span>
@@ -46,8 +46,7 @@ function Index() {
               </span>
             </h1>
             <p>
-              Kaos, apparel, dan merchandise custom untuk ide yang nggak biasa. Kamu bawa ide, kami
-              buat jadi nyata.
+              Custom kaos, apparel, dan merchandise untuk personal, komunitas, maupun brand.
             </p>
             <div className="hero-buttons">
               <Button asChild className="hero-button">

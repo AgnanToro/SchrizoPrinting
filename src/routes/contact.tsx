@@ -22,8 +22,8 @@ function Contact() {
       <div className="page-head">
         <div className="wrap">
           <span className="eyebrow text-primary">LET'S MAKE SOMETHING</span>
-          <h1 className="display mt-3">MULAI DARI OBROLAN.</h1>
-          <p>Punya pertanyaan, ide, atau rencana besar? Kami siap mendengar.</p>
+          <h1 className="display mt-3">GOT SOMETHING IN MIND?</h1>
+          <p>Punya desain atau konsep sendiri? Let's talk and make it happen.</p>
         </div>
       </div>
       <section className="section">

@@ -96,9 +96,13 @@ function Checkout() {
         <ShoppingBag />
         <h1 className="display mt-5 text-4xl">KERANJANG MASIH KOSONG.</h1>
         <p className="mt-4">Mulai dari produk yang ingin kamu buat jadi milikmu.</p>
-        <Button asChild>
+        <Button asChild className="inline-flex items-center justify-center gap-2">
           <Link to="/products">
-            Pilih Produk <ArrowRight />
+            <span>Pilih Produk</span>
+            <ArrowRight
+      className="!h-5 !w-5 !text-white shrink-0"
+              aria-hidden="true"
+            />
           </Link>
         </Button>
       </div>
