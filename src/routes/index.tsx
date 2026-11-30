@@ -52,7 +52,7 @@ function Index() {
             <div className="hero-buttons">
               <Button asChild className="hero-button">
                 <Link to="/products">
-                  Jelajahi Produk <ArrowUpRight />
+                   Lihat Semua Produk <ArrowUpRight />
                 </Link>
               </Button>
               <Button asChild variant="outline" className="hero-button hero-secondary">

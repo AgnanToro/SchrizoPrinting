@@ -82,11 +82,11 @@ export function Catalog({ products, compact = false }: { products: Product[]; co
         </div>
         {!compact && (
           <label className="relative mb-6 max-w-64">
-            <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <input
-              className="field pl-10"
+              className="field !pl-12"
               aria-label="Cari produk"
-              placeholder="Cari produk..."
+              placeholder="Cari produk"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
