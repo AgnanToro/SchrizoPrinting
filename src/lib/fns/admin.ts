@@ -1,7 +1,48 @@
 import { createServerFn } from "@tanstack/react-start";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/server/db";
 import { requireAdmin } from "@/server/auth";
 import { estimateOf } from "@/lib/store/model";
+
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
+
+export const adminUploadProductImage = createServerFn({ method: "POST" })
+  .inputValidator((data: { base64: string; mimeType: string; fileName: string }) => data)
+  .handler(async ({ data }) => {
+    const admin = await requireAdmin();
+
+    if (!["image/jpeg", "image/png"].includes(data.mimeType)) {
+      throw new Error("Hanya JPG dan PNG yang diizinkan");
+    }
+
+    const buffer = Buffer.from(data.base64, "base64");
+
+    if (buffer.byteLength > MAX_IMAGE_SIZE) {
+      throw new Error("Ukuran foto melebihi 10 MB");
+    }
+
+    // Verify magic bytes
+    const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    const isPng =
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47;
+    if (!isJpeg && !isPng) {
+      throw new Error("Hanya JPG dan PNG yang diizinkan");
+    }
+
+    const ext = isPng ? "png" : "jpg";
+    const fileName = `${randomUUID()}.${ext}`;
+    const relDir = `uploads/${admin.id}`;
+    const absDir = join(process.cwd(), "public", relDir);
+    await mkdir(absDir, { recursive: true });
+    await writeFile(join(absDir, fileName), buffer);
+
+    return { path: `/${relDir}/${fileName}` };
+  });
 
 type VariantInput = { group: string; label: string; price: number };
 

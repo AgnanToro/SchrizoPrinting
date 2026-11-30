@@ -126,11 +126,11 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
         </h1>
         <AdminNav />
         <label className="relative block max-w-sm mb-6">
-          <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 !h-4 !w-4 text-muted-foreground pointer-events-none" />
           <input
             aria-label="Cari pesanan"
             placeholder="Nomor pesanan atau nama pelanggan..."
-            className="field pl-10"
+            className="field !pl-12"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

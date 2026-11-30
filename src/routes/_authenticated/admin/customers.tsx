@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AdminNav } from "@/components/store/dashboard-nav";
 import { adminListCustomers } from "@/lib/fns/admin";
 import { metadata } from "@/lib/store/model";
+import { Search } from "lucide-react";
 
 const customersQuery = queryOptions({
   queryKey: ["admin-customers"],
@@ -24,13 +25,16 @@ function Customers() {
       <div className="wrap">
         <h1 className="display text-5xl">PELANGGAN.</h1>
         <AdminNav />
-        <input
-          className="field max-w-sm mb-6"
-          aria-label="Cari pelanggan"
-          placeholder="Cari nama atau WhatsApp..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <label className="relative block max-w-sm mb-6">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 !h-4 !w-4 text-muted-foreground pointer-events-none" />
+          <input
+            className="field !pl-12"
+            aria-label="Cari pelanggan"
+            placeholder="Cari nama atau WhatsApp..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
         <div className="table-scroll">
           <table className="data-table">
             <thead>

@@ -1,13 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, type FormEvent } from "react";
-import { Plus, Pencil, Trash2, Save, X } from "lucide-react";
+import { useState, useRef, type FormEvent, type ChangeEvent } from "react";
+import { Plus, Pencil, Trash2, Save, X, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AdminNav } from "@/components/store/dashboard-nav";
 import { metadata, rupiah } from "@/lib/store/model";
-import { adminListProducts, adminSaveProduct, adminDeleteProduct } from "@/lib/fns/admin";
+import { adminListProducts, adminSaveProduct, adminDeleteProduct, adminUploadProductImage } from "@/lib/fns/admin";
+
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 const productsQuery = queryOptions({
   queryKey: ["admin-products"],
@@ -63,9 +65,13 @@ function Products() {
   const { data: products } = useSuspenseQuery(productsQuery);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const saveFn = useServerFn(adminSaveProduct);
   const deleteFn = useServerFn(adminDeleteProduct);
+  const uploadFn = useServerFn(adminUploadProductImage);
 
   function edit(p: (typeof products)[number]) {
     setForm({
@@ -84,6 +90,7 @@ function Products() {
       active: p.active,
       variants: p.variants.map((v) => ({ group: v.groupName, label: v.label, price: v.price })),
     });
+    setPreview(p.imageUrl ? p.imageUrl : null);
   }
 
   async function save(e: FormEvent) {
@@ -111,6 +118,7 @@ function Products() {
       });
       toast.success("Produk disimpan");
       setForm(null);
+      setPreview(null);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["admin-products"] }),
         qc.invalidateQueries({ queryKey: ["catalog"] }),
@@ -119,6 +127,55 @@ function Products() {
       toast.error(err instanceof Error ? err.message : "Gagal menyimpan");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !form) return;
+
+    // Client-side validation
+    if (file.size > MAX_IMAGE_SIZE) {
+      toast.error("Ukuran foto melebihi 10 MB");
+      return;
+    }
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      toast.error("Hanya JPG dan PNG yang diizinkan");
+      return;
+    }
+
+    setUploading(true);
+    try {
+      // Show preview
+      const reader = new FileReader();
+      reader.onload = (evt) => setPreview(evt.target?.result as string);
+      reader.readAsDataURL(file);
+
+      // Upload to server
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => {
+          const result = r.result as string;
+          const b64 = result.split(",")[1];
+          if (b64 === undefined) { reject(new Error("Gagal membaca file")); return; }
+          resolve(b64);
+        };
+        r.onerror = () => reject(new Error("Gagal membaca file"));
+        r.readAsDataURL(file);
+      });
+
+      const result = await uploadFn({
+        data: { base64, mimeType: file.type, fileName: file.name },
+      });
+
+      setForm({ ...form, imageUrl: result.path });
+      toast.success("Foto berhasil diunggah");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengunggah foto");
+      setPreview(form.imageUrl ? form.imageUrl : null);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
@@ -140,7 +197,7 @@ function Products() {
       <div className="wrap">
         <div className="section-header">
           <h1 className="display text-5xl">KELOLA PRODUK.</h1>
-          <Button onClick={() => setForm({ ...empty })}>
+          <Button onClick={() => { setForm({ ...empty }); setPreview(null); }}>
             <Plus />
             Tambah Produk
           </Button>
@@ -158,7 +215,7 @@ function Products() {
                 variant="ghost"
                 size="icon"
                 aria-label="Tutup editor"
-                onClick={() => setForm(null)}
+                onClick={() => { setForm(null); setPreview(null); }}
               >
                 <X />
               </Button>
@@ -314,11 +371,61 @@ function Products() {
               <label className="form-label" htmlFor="image-url">
                 Alamat foto produk
               </label>
+              {/* Upload Zone */}
+              <div className="flex flex-col gap-2 mb-2">
+                <div className="flex gap-2 items-center">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    id="image-file"
+                    accept="image/jpeg,image/png"
+                    className="hidden"
+                    onChange={(e) => void handleFileSelect(e)}
+                    disabled={uploading}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload className="mr-1 h-4 w-4" />
+                    {uploading ? "Mengunggah..." : "Pilih Foto"}
+                  </Button>
+                  <span className="text-xs text-muted-foreground">JPG / PNG, maks. 10 MB</span>
+                </div>
+                {preview && (
+                  <div className="relative w-24 h-24 rounded border border-border overflow-hidden bg-muted">
+                    <img
+                      src={preview}
+                      alt="Pratinjau foto produk"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Hapus foto"
+                      className="absolute top-0.5 right-0.5 bg-background/80 rounded-full p-0.5 hover:bg-background"
+                      onClick={() => {
+                        setPreview(null);
+                        setForm({ ...form, imageUrl: "" });
+                        if (fileInputRef.current) fileInputRef.current.value = "";
+                      }}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
               <input
                 id="image-url"
                 className="field"
+                placeholder="Atau ketik URL foto secara manual"
                 value={form.imageUrl}
-                onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, imageUrl: e.target.value });
+                  if (!e.target.value) setPreview(null);
+                }}
               />
             </div>
             <h3 className="font-semibold mt-7 mb-1">Varian & tambahan per pcs</h3>
@@ -401,9 +508,9 @@ function Products() {
               Tambah Varian
             </Button>
             <div className="mt-7">
-              <Button disabled={busy}>
+              <Button disabled={busy || uploading}>
                 <Save />
-                {busy ? "Menyimpan..." : "Simpan Produk"}
+                {busy ? "Menyimpan..." : uploading ? "Mengunggah foto..." : "Simpan Produk"}
               </Button>
             </div>
           </form>
