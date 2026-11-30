@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  customer
+}
+
+enum Delivery {
+  pickup
+  shipping
+}
+
+enum PaymentStatus {
+  BELUM_LUNAS
+  LUNAS
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String
+  role          Role     @default(customer)
+  createdAt     DateTime @default(now())
+
+  profile   Profile?
+  sessions  Session[]
+  cartItems CartItem[]
+  orders    Order[]     @relation("OrderOwner")
+  verifiedOrders Order[] @relation("OrderVerifier")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+}
+
+model Profile {
+  id       String @id @default(uuid())
+  userId   String @unique
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName String @default("") @map("full_name")
+  whatsapp String @default("")
+  address  String @default("")
+}
+
+model Product {
+  id          String  @id @default(uuid())
+  slug        String  @unique
+  name        String
+  category    String
+  kind        String  @default("other")
+  description String  @db.Text
+  price       Int?
+  priceGrosir Int?    @map("price_grosir")
+  grosirMin   Int     @default(12) @map("grosir_min")
+  minimum     Int     @default(1)
+  days        Int     @default(3)
+  imageUrl    String  @default("") @map("image_url")
+  active      Boolean @default(true)
+
+  variants  ProductVariant[]
+  cartItems CartItem[]
+
+  @@index([active])
+}
+
+model ProductVariant {
+  id        String  @id @default(uuid())
+  productId String  @map("product_id")
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  groupName String  @map("group_name")
+  label     String
+  price     Int     @default(0)
+  sortOrder Int     @default(0) @map("sort_order")
+
+  @@index([productId])
+}
+
+model CartItem {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId    String   @map("product_id")
+  product      Product  @relation(fields: [productId], references: [id])
+  quantity     Int
+  specs        Json
+  variantLabel String   @default("Standar") @map("variant_label")
+  variantPrice Int      @default(0) @map("variant_price")
+  designPath   String?  @map("design_path")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([productId])
+}
+
+model Order {
+  id            String        @id @default(uuid())
+  orderNumber   String        @unique @map("order_number")
+  userId        String        @map("user_id")
+  user          User          @relation("OrderOwner", fields: [userId], references: [id])
+  createdAt     DateTime      @default(now()) @map("created_at")
+  customerName  String        @map("customer_name")
+  whatsapp      String
+  address       String        @db.Text
+  delivery      Delivery
+  courier       String        @default("")
+  notes         String        @db.Text
+  items         Json
+  subtotal      Int
+  extras        Int           @default(0)
+  shipping      Int           @default(0)
+  total         Int
+  estimateDays  String        @map("estimate_days") @default("")
+  paymentStatus PaymentStatus @default(BELUM_LUNAS) @map("payment_status")
+  proofPath     String?       @map("proof_path")
+  proofSubmittedAt DateTime?  @map("proof_submitted_at")
+  rejectionReason  String?    @map("rejection_reason") @db.Text
+  verifiedAt    DateTime?     @map("verified_at")
+  verifiedById  String?       @map("verified_by")
+  verifiedBy    User?         @relation("OrderVerifier", fields: [verifiedById], references: [id])
+  pickupReady   Boolean       @default(false) @map("pickup_ready")
+  pickupToken   String?       @unique @map("pickup_token")
+  pickedUpAt    DateTime?     @map("picked_up_at")
+  pickedUpBy    String?       @map("picked_up_by")
+
+  @@index([userId, createdAt])
+}
+
+model StoreSetting {
+  id          Int     @id @default(1)
+  name        String  @default("Schizo ScreenPrinting")
+  whatsapp    String  @default("62895359752616")
+  address     String  @db.Text
+  hours       String  @default("Sabtu & Minggu, 08.00–15.00 WIB")
+  bank        String  @default("BNI")
+  bankAccount String  @map("bank_account") @default("1753705597")
+  bankOwner   String  @map("bank_owner") @default("Cholvian Bagas Trianto")
+  shippingFee Int?    @map("shipping_fee")
+}

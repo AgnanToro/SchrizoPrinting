@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import {
   ArrowRight,
   ChevronRight,
@@ -15,10 +15,18 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FilePicker } from "@/components/store/file-picker";
 import { useStoreAuth } from "@/components/store/auth-context";
-import { supabase } from "@/integrations/supabase/client";
 import { catalogQuery } from "@/lib/store/queries";
-import { metadata, rupiah, calculate, variantsOf, whatsappUrl } from "@/lib/store/model";
+import {
+  metadata,
+  rupiah,
+  calculate,
+  estimateOf,
+  whatsappUrl,
+  type VariantGroup,
+} from "@/lib/store/model";
 import { uploadOrderFile } from "@/lib/store/upload.functions";
+import { addToCart } from "@/lib/fns/store";
+
 export const Route = createFileRoute("/products_/$slug")({
   loader: async ({ context }) => {
     return await context.queryClient.ensureQueryData(catalogQuery);
@@ -29,22 +37,41 @@ export const Route = createFileRoute("/products_/$slug")({
   },
   component: ProductDetail,
 });
+
+function defaultSelection(groups: VariantGroup[]): Record<string, number> {
+  const sel: Record<string, number> = {};
+  for (const g of groups) sel[g.group] = 0;
+  return sel;
+}
+
 function ProductDetail() {
   const { slug } = Route.useParams();
   const { data } = useSuspenseQuery(catalogQuery);
   const product = data.products.find((p) => p.slug === slug);
-  const [size, setSize] = useState("L");
+  const groups = product?.variantGroups ?? [];
+  const [selection, setSelection] = useState<Record<string, number>>(() =>
+    defaultSelection(groups),
+  );
   const [color, setColor] = useState("Hitam");
-  const [print, setPrint] = useState("DTF");
-  const [index, setIndex] = useState(0);
-  const [qty, setQty] = useState(product?.minimum ?? 12);
   const [notes, setNotes] = useState("");
+  const [qty, setQty] = useState(product?.minimum ?? 1);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState(false);
   const { user } = useStoreAuth();
   const qc = useQueryClient();
   const upload = useServerFn(uploadOrderFile);
+  const addFn = useServerFn(addToCart);
+
+  const extraPerUnit = useMemo(() => {
+    let sum = 0;
+    for (const g of groups) {
+      const idx = selection[g.group] ?? 0;
+      sum += g.options[idx]?.price ?? 0;
+    }
+    return sum;
+  }, [groups, selection]);
+
   if (!product)
     return (
       <div className="wrap empty-state">
@@ -54,37 +81,44 @@ function ProductDetail() {
         </Button>
       </div>
     );
-  const variants = variantsOf(product.variants);
-  const quote =
-    product.price === null ||
-    (product.kind === "shirt" && (["XXL", "XXXL"].includes(size) || print !== "DTF"));
-  let total = { subtotal: 0, extras: 0, total: 0 };
+
+  const quote = product.price === null;
+  let total = { unit: 0, subtotal: 0, extras: 0, total: 0 };
   try {
-    total = calculate(product, qty, index);
+    total = calculate(product, qty, extraPerUnit);
   } catch {
-    /* invalid quantities are handled on submit */
+    /* invalid quantities handled on submit */
   }
+  const selectedLabels = groups
+    .map((g) => g.options[selection[g.group] ?? 0]?.label)
+    .filter(Boolean);
+
   async function add() {
     if (!product || !user) return;
     setBusy(true);
     try {
-      calculate(product, qty, index);
+      calculate(product, qty, extraPerUnit);
       let path: string | null = null;
       if (file) {
         const form = new FormData();
         form.set("file", file);
         path = await upload({ data: form });
       }
-      const specs = { ...(product.kind === "shirt" ? { size, color, print } : {}), notes };
-      const { error } = await supabase.from("cart_items").insert({
-        user_id: user.id,
-        product_id: product.id,
-        quantity: qty,
-        variant_index: index,
-        specs,
-        design_path: path,
+      const specs: Record<string, string> = {
+        ...(product.kind === "shirt" ? { color } : {}),
+        notes,
+      };
+      for (const g of groups) specs[g.group] = g.options[selection[g.group] ?? 0]?.label ?? "";
+      await addFn({
+        data: {
+          productId: product.id,
+          quantity: qty,
+          variantLabel: selectedLabels.join(" · ") || "Standar",
+          variantPrice: extraPerUnit,
+          specs,
+          designPath: path,
+        },
       });
-      if (error) throw error;
       await qc.invalidateQueries({ queryKey: ["cart"] });
       setAdded(true);
       toast.success("Produk ditambahkan ke keranjang");
@@ -94,6 +128,7 @@ function ProductDetail() {
       setBusy(false);
     }
   }
+
   return (
     <section className="section">
       <div className="wrap">
@@ -106,8 +141,8 @@ function ProductDetail() {
         </div>
         <div className="detail-grid">
           <div>
-            {product.image_url ? (
-              <img className="detail-photo" src={product.image_url} alt={product.name} />
+            {product.imageUrl ? (
+              <img className="detail-photo" src={product.imageUrl} alt={product.name} />
             ) : (
               <div className="detail-photo grid place-items-center">
                 <ShoppingBag className="size-20 text-muted-foreground" />
@@ -118,7 +153,7 @@ function ProductDetail() {
                 <ShieldCheck className="size-4" />
                 Custom sesuai desainmu
               </span>
-              <span>Estimasi {product.days} hari</span>
+              <span>Estimasi {estimateOf(qty)}</span>
             </div>
             <p className="helper">Foto merupakan ilustrasi desain custom.</p>
           </div>
@@ -130,88 +165,71 @@ function ProductDetail() {
               {product.price === null ? "Minta penawaran" : rupiah(product.price)}
               {product.price !== null && <small> / pcs · Min. {product.minimum} pcs</small>}
             </div>
-            {product.price !== null && (
+            {product.price !== null && product.priceGrosir !== null && (
+              <p className="helper mb-2">
+                Harga grosir {rupiah(product.priceGrosir)}/pcs untuk pembelian ≥ {product.grosirMin}{" "}
+                pcs.
+              </p>
+            )}
+            {quote ? (
+              <div className="alert-box">
+                Harga produk ini disesuaikan dengan kebutuhan kamu.
+                <Button asChild className="mt-3 w-full">
+                  <a
+                    href={whatsappUrl(
+                      data.settings.whatsapp,
+                      `Halo Schizo, saya ingin penawaran ${product.name}, ${qty} pcs.`,
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <MessageCircle />
+                    Konsultasi Harga
+                  </a>
+                </Button>
+              </div>
+            ) : (
               <>
                 {product.kind === "shirt" && (
-                  <>
-                    <div className="field-group">
-                      <label className="form-label">Ukuran</label>
-                      <div className="choice-row">
-                        {["S", "M", "L", "XL", "XXL", "XXXL"].map((s) => (
-                          <Button
-                            key={s}
-                            variant="outline"
-                            data-active={size === s}
-                            onClick={() => {
-                              setSize(s);
-                              setAdded(false);
-                            }}
-                          >
-                            {s}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="field-grid">
-                      <div className="field-group">
-                        <label className="form-label" htmlFor="color">
-                          Warna kaos
-                        </label>
-                        <select
-                          id="color"
-                          className="field"
-                          value={color}
-                          onChange={(e) => {
-                            setColor(e.target.value);
-                            setAdded(false);
-                          }}
-                        >
-                          <option>Hitam</option>
-                          <option>Putih</option>
-                        </select>
-                      </div>
-                      <div className="field-group">
-                        <label className="form-label" htmlFor="print">
-                          Jenis sablon
-                        </label>
-                        <select
-                          id="print"
-                          className="field"
-                          value={print}
-                          onChange={(e) => {
-                            setPrint(e.target.value);
-                            setAdded(false);
-                          }}
-                        >
-                          <option>DTF</option>
-                          <option>Plastisol/Rubber</option>
-                        </select>
-                      </div>
-                    </div>
-                  </>
-                )}
-                {variants.length > 0 && (
                   <div className="field-group">
-                    <label className="form-label" htmlFor="variant">
-                      {product.kind === "shirt" ? "Area sablon" : "Kemasan"}
+                    <label className="form-label" htmlFor="color">
+                      Warna kaos
                     </label>
                     <select
-                      id="variant"
+                      id="color"
                       className="field"
-                      value={index}
+                      value={color}
                       onChange={(e) => {
-                        setIndex(Number(e.target.value));
+                        setColor(e.target.value);
                         setAdded(false);
                       }}
                     >
-                      {variants.map((v, i) => (
-                        <option key={v.label} value={i}>
-                          {v.label} {v.price ? `(+${rupiah(v.price)}/pcs)` : ""}
-                        </option>
-                      ))}
+                      <option>Hitam</option>
+                      <option>Putih</option>
                     </select>
                   </div>
                 )}
+                {groups.map((g) => (
+                  <div className="field-group" key={g.group}>
+                    <label className="form-label">{g.group}</label>
+                    <div className="choice-row">
+                      {g.options.map((opt, i) => (
+                        <Button
+                          key={opt.label}
+                          variant="outline"
+                          data-active={(selection[g.group] ?? 0) === i}
+                          onClick={() => {
+                            setSelection({ ...selection, [g.group]: i });
+                            setAdded(false);
+                          }}
+                        >
+                          {opt.label}
+                          {opt.price ? ` (+${rupiah(opt.price)})` : ""}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
                 <div className="field-group">
                   <label className="form-label" htmlFor="quantity">
                     Jumlah pesanan
@@ -284,33 +302,10 @@ function ProductDetail() {
                     onChange={(e) => setNotes(e.target.value)}
                   />
                 </div>
-              </>
-            )}
-            {quote ? (
-              <div className="alert-box">
-                {product.price === null
-                  ? "Harga produk ini disesuaikan dengan kebutuhan kamu."
-                  : "Harga untuk ukuran atau jenis sablon ini perlu dikonfirmasi admin."}
-                <Button asChild className="mt-3 w-full">
-                  <a
-                    href={whatsappUrl(
-                      data.settings.whatsapp,
-                      `Halo Schizo, saya ingin penawaran ${product.name}, ${qty} pcs, ${size}, ${print}.`,
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <MessageCircle />
-                    Konsultasi Harga
-                  </a>
-                </Button>
-              </div>
-            ) : (
-              <>
                 <div className="summary">
                   <div className="summary-row">
                     <span>
-                      {rupiah(product.price ?? 0)} × {qty} pcs
+                      {rupiah(total.unit)} × {qty} pcs
                     </span>
                     <span>{rupiah(total.subtotal)}</span>
                   </div>
@@ -322,7 +317,9 @@ function ProductDetail() {
                     <span>Total produk</span>
                     <span>{rupiah(total.total)}</span>
                   </div>
-                  <p className="helper mb-5">Belum termasuk ongkir. Ambil di workshop gratis.</p>
+                  <p className="helper mb-5">
+                    Estimasi pengerjaan {estimateOf(qty)}. Belum termasuk ongkir.
+                  </p>
                 </div>
                 {!user ? (
                   <Button asChild size="lg" className="w-full">

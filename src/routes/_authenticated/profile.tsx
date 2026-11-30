@@ -1,13 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
 import { Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CustomerNav } from "@/components/store/dashboard-nav";
-import { supabase } from "@/integrations/supabase/client";
 import { profileQuery } from "@/lib/store/queries";
 import { metadata } from "@/lib/store/model";
+import { updateProfile } from "@/lib/fns/store";
 export const Route = createFileRoute("/_authenticated/profile")({
   head: () =>
     metadata("Profil Saya", "Kelola nama, WhatsApp, dan alamat pengiriman untuk pesanan Schizo."),
@@ -16,23 +17,23 @@ export const Route = createFileRoute("/_authenticated/profile")({
 });
 function Profile() {
   const { data } = useSuspenseQuery(profileQuery);
-  const [name, setName] = useState(data.full_name);
+  const [name, setName] = useState(data.fullName);
   const [whatsapp, setWhatsapp] = useState(data.whatsapp);
   const [address, setAddress] = useState(data.address);
   const [busy, setBusy] = useState(false);
   const qc = useQueryClient();
+  const saveFn = useServerFn(updateProfile);
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ full_name: name, whatsapp, address })
-      .eq("id", data.id);
-    setBusy(false);
-    if (error) toast.error(error.message);
-    else {
+    try {
+      await saveFn({ data: { fullName: name, whatsapp, address } });
       toast.success("Profil disimpan");
       await qc.invalidateQueries({ queryKey: ["profile"] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menyimpan");
+    } finally {
+      setBusy(false);
     }
   }
   return (

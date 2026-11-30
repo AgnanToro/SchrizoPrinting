@@ -42,9 +42,9 @@ function Dashboard() {
             {orders.map((o) => (
               <div className="order-row" key={o.id}>
                 <div>
-                  <h3>{o.order_number}</h3>
+                  <h3>{o.orderNumber}</h3>
                   <p>
-                    {dateLabel(o.created_at)} ·{" "}
+                    {dateLabel(o.createdAt)} ·{" "}
                     {itemsOf(o.items)
                       .map((i) => i.name)
                       .join(", ")}
@@ -53,8 +53,8 @@ function Dashboard() {
                 </div>
                 <div className="flex flex-wrap items-center gap-5">
                   <strong className="text-sm">{rupiah(o.total)}</strong>
-                  <span className={`status ${o.payment_status === "LUNAS" ? "paid" : "unpaid"}`}>
-                    {o.payment_status}
+                  <span className={`status ${o.paymentStatus === "LUNAS" ? "paid" : "unpaid"}`}>
+                    {o.paymentStatus.replace("_", " ")}
                   </span>
                   <Button asChild variant="outline" size="sm">
                     <Link to="/orders/$id" params={{ id: o.id }}>

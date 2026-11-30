@@ -2,25 +2,20 @@ import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { AdminNav } from "@/components/store/dashboard-nav";
-import { supabase } from "@/integrations/supabase/client";
+import { adminListCustomers } from "@/lib/fns/admin";
 import { metadata } from "@/lib/store/model";
+
 const customersQuery = queryOptions({
-  queryKey: ["customers"],
-  queryFn: async () => {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("*")
-      .order("full_name")
-      .limit(200);
-    if (error) throw error;
-    return data;
-  },
+  queryKey: ["admin-customers"],
+  queryFn: () => adminListCustomers(),
 });
+
 export const Route = createFileRoute("/_authenticated/admin/customers")({
   head: () => metadata("Pelanggan", "Daftar profil dan kontak pelanggan Schizo ScreenPrinting."),
   loader: ({ context }) => context.queryClient.ensureQueryData(customersQuery),
   component: Customers,
 });
+
 function Customers() {
   const { data } = useSuspenseQuery(customersQuery);
   const [search, setSearch] = useState("");
@@ -41,6 +36,7 @@ function Customers() {
             <thead>
               <tr>
                 <th>Nama pelanggan</th>
+                <th>Email</th>
                 <th>WhatsApp</th>
                 <th>Alamat pengiriman</th>
               </tr>
@@ -48,11 +44,14 @@ function Customers() {
             <tbody>
               {data
                 .filter((p) =>
-                  `${p.full_name} ${p.whatsapp}`.toLowerCase().includes(search.toLowerCase()),
+                  `${p.fullName} ${p.whatsapp} ${p.user.email}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
                 )
                 .map((p) => (
                   <tr key={p.id}>
-                    <td>{p.full_name || "Belum diisi"}</td>
+                    <td>{p.fullName || "Belum diisi"}</td>
+                    <td>{p.user.email}</td>
                     <td>{p.whatsapp || "—"}</td>
                     <td>{p.address || "—"}</td>
                   </tr>

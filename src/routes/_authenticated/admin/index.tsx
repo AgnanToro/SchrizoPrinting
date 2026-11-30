@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 });
 function AdminDashboard() {
   const { data: orders } = useSuspenseQuery(ordersQuery);
-  const paid = orders.filter((o) => o.payment_status === "LUNAS");
+  const paid = orders.filter((o) => o.paymentStatus === "LUNAS");
   return (
     <section className="section">
       <div className="wrap">
@@ -28,9 +28,8 @@ function AdminDashboard() {
             { label: "Belum lunas", value: orders.length - paid.length },
             {
               label: "Menunggu verifikasi",
-              value: orders.filter(
-                (o) => o.payment_status === "BELUM LUNAS" && o.proof_submitted_at,
-              ).length,
+              value: orders.filter((o) => o.paymentStatus === "BELUM_LUNAS" && o.proofSubmittedAt)
+                .length,
             },
             {
               label: "Total transaksi lunas",
@@ -40,15 +39,15 @@ function AdminDashboard() {
               label: "Total belum lunas",
               value: rupiah(
                 orders
-                  .filter((o) => o.payment_status === "BELUM LUNAS")
+                  .filter((o) => o.paymentStatus === "BELUM_LUNAS")
                   .reduce((s, o) => s + o.total, 0),
               ),
             },
             {
               label: "Siap diambil",
-              value: orders.filter((o) => o.pickup_ready && !o.picked_up_at).length,
+              value: orders.filter((o) => o.pickupReady && !o.pickedUpAt).length,
             },
-            { label: "Sudah diambil", value: orders.filter((o) => o.picked_up_at).length },
+            { label: "Sudah diambil", value: orders.filter((o) => o.pickedUpAt).length },
           ].map((s) => (
             <div className="stat" key={s.label}>
               <span>{s.label}</span>
@@ -66,12 +65,12 @@ function AdminDashboard() {
           {orders.slice(0, 5).map((o) => (
             <div className="order-row" key={o.id}>
               <div>
-                <h3>{o.order_number}</h3>
-                <p>{o.customer_name}</p>
+                <h3>{o.orderNumber}</h3>
+                <p>{o.customerName}</p>
               </div>
               <strong>{rupiah(o.total)}</strong>
-              <span className={`status ${o.payment_status === "LUNAS" ? "paid" : "unpaid"}`}>
-                {o.payment_status}
+              <span className={`status ${o.paymentStatus === "LUNAS" ? "paid" : "unpaid"}`}>
+                {o.paymentStatus.replace("_", " ")}
               </span>
             </div>
           ))}

@@ -15,8 +15,8 @@ export function ProductCard({ product, index = 1 }: { product: Product; index?: 
     <article className="product-card">
       <Link to="/products/$slug" params={{ slug: product.slug }}>
         <div className="product-image">
-          {product.image_url ? (
-            <img src={product.image_url} alt={product.name} loading="lazy" />
+          {product.imageUrl ? (
+            <img src={product.imageUrl} alt={product.name} loading="lazy" />
           ) : (
             <div className="product-fallback">
               {product.kind === "shirt" ? <Shirt /> : <ShoppingBag />}
@@ -43,7 +43,11 @@ export function ProductCard({ product, index = 1 }: { product: Product; index?: 
           </div>
           <div className="product-meta">
             <span>
-              {product.price === null ? "Harga sesuai spesifikasi" : `Min. ${product.minimum} pcs`}
+              {product.price === null
+                ? "Harga sesuai spesifikasi"
+                : product.priceGrosir !== null && product.priceGrosir !== undefined
+                  ? `Grosir ${rupiah(product.priceGrosir)} (≥${product.grosirMin})`
+                  : `Min. ${product.minimum} pcs`}
             </span>
             {product.price !== null && <span>Estimasi {product.days} hari</span>}
           </div>

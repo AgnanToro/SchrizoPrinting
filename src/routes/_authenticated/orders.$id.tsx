@@ -11,8 +11,9 @@ import { Brand } from "@/components/store/shell";
 import { ordersQuery, catalogQuery } from "@/lib/store/queries";
 import { metadata, rupiah, itemsOf, dateLabel, whatsappUrl } from "@/lib/store/model";
 import { uploadOrderFile } from "@/lib/store/upload.functions";
+import { submitProof } from "@/lib/fns/store";
 import { downloadReceipt } from "@/lib/store/receipt";
-import { supabase } from "@/integrations/supabase/client";
+
 export const Route = createFileRoute("/_authenticated/orders/$id")({
   head: () =>
     metadata(
@@ -27,6 +28,7 @@ export const Route = createFileRoute("/_authenticated/orders/$id")({
   },
   component: OrderDetail,
 });
+
 function OrderDetail() {
   const { id } = Route.useParams();
   const { data: orders } = useSuspenseQuery(ordersQuery);
@@ -38,20 +40,22 @@ function OrderDetail() {
   const [busy, setBusy] = useState(false);
   const [qr, setQr] = useState("");
   const upload = useServerFn(uploadOrderFile);
+  const proofFn = useServerFn(submitProof);
   const qc = useQueryClient();
   useEffect(() => {
-    if (!order?.pickup_token) {
+    if (!order?.pickupToken) {
       setQr("");
       return;
     }
     let active = true;
-    void QRCode.toDataURL(order.pickup_token, { width: 240, margin: 2 }).then((url) => {
+    void QRCode.toDataURL(order.pickupToken, { width: 240, margin: 2 }).then((url) => {
       if (active) setQr(url);
     });
     return () => {
       active = false;
     };
-  }, [order?.pickup_token]);
+  }, [order?.pickupToken]);
+
   if (!order)
     return (
       <div className="wrap empty-state">
@@ -61,6 +65,7 @@ function OrderDetail() {
         </Button>
       </div>
     );
+
   async function proof() {
     if (!file || !order) return;
     setBusy(true);
@@ -68,8 +73,7 @@ function OrderDetail() {
       const form = new FormData();
       form.set("file", file);
       const path = await upload({ data: form });
-      const { error } = await supabase.rpc("submit_proof", { _order_id: order.id, _path: path });
-      if (error) throw error;
+      await proofFn({ data: { orderId: order.id, path } });
       await qc.invalidateQueries({ queryKey: ["orders"] });
       setFile(null);
       toast.success("Bukti dikirim untuk diperiksa admin.");
@@ -79,11 +83,11 @@ function OrderDetail() {
       setBusy(false);
     }
   }
-  async function showFile(path: string) {
-    const { data, error } = await supabase.storage.from("order-files").createSignedUrl(path, 300);
-    if (error) toast.error(error.message);
-    else window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+
+  function showFile(path: string) {
+    window.open(`/uploads/${path}`, "_blank", "noopener,noreferrer");
   }
+
   return (
     <section className="section">
       <div className="wrap">
@@ -106,7 +110,7 @@ function OrderDetail() {
             <a
               href={whatsappUrl(
                 settings.whatsapp,
-                `Halo Schizo ScreenPrinting, saya ingin menanyakan pesanan:\nNomor Pesanan: ${order.order_number}\nNama: ${order.customer_name}\nProduk: ${itemsOf(
+                `Halo Schizo ScreenPrinting, saya ingin menanyakan pesanan:\nNomor Pesanan: ${order.orderNumber}\nNama: ${order.customerName}\nProduk: ${itemsOf(
                   order.items,
                 )
                   .map((i) => i.name)
@@ -125,11 +129,11 @@ function OrderDetail() {
             <Brand />
             <div className="text-right">
               <h1 className="display text-3xl">STRUK DIGITAL</h1>
-              <p className="helper">{order.order_number}</p>
+              <p className="helper">{order.orderNumber}</p>
               <span
-                className={`status mt-3 ${order.payment_status === "LUNAS" ? "paid" : "unpaid"}`}
+                className={`status mt-3 ${order.paymentStatus === "LUNAS" ? "paid" : "unpaid"}`}
               >
-                {order.payment_status}
+                {order.paymentStatus.replace("_", " ")}
               </span>
             </div>
           </div>
@@ -137,16 +141,22 @@ function OrderDetail() {
             <div>
               <span className="text-muted-foreground">Pemesan</span>
               <br />
-              <strong>{order.customer_name}</strong>
+              <strong>{order.customerName}</strong>
               <br />
               {order.whatsapp}
             </div>
             <div>
               <span className="text-muted-foreground">Tanggal transaksi</span>
               <br />
-              {dateLabel(order.created_at)}
+              {dateLabel(order.createdAt)}
               <br />
               {order.delivery === "pickup" ? "Ambil di Workshop" : "Ekspedisi"}
+              {order.estimateDays && (
+                <>
+                  <br />
+                  Est. pengerjaan: {order.estimateDays}
+                </>
+              )}
             </div>
           </div>
           {itemsOf(order.items).map((i, n) => (
@@ -166,7 +176,7 @@ function OrderDetail() {
                     variant="link"
                     size="sm"
                     className="px-0"
-                    onClick={() => i.design_path && void showFile(i.design_path)}
+                    onClick={() => i.design_path && showFile(i.design_path)}
                   >
                     <FileText />
                     Lihat Desain
@@ -194,22 +204,22 @@ function OrderDetail() {
               <span>{rupiah(order.total)}</span>
             </div>
           </div>
-          {order.payment_status === "BELUM LUNAS" && (
+          {order.paymentStatus === "BELUM_LUNAS" && (
             <div className="mt-8">
               <h2 className="display">PEMBAYARAN TRANSFER</h2>
               <div className="alert-box">
                 <span>
-                  Bank {settings.bank} · {settings.bank_owner}
+                  Bank {settings.bank} · {settings.bankOwner}
                 </span>
                 <div className="flex items-center gap-3 mt-2">
-                  <strong className="text-xl">{settings.bank_account}</strong>
+                  <strong className="text-xl">{settings.bankAccount}</strong>
                   <Button
                     variant="ghost"
                     size="icon"
                     aria-label="Salin nomor rekening"
                     onClick={() =>
                       void navigator.clipboard
-                        .writeText(settings.bank_account)
+                        .writeText(settings.bankAccount)
                         .then(() => toast.success("Nomor rekening disalin"))
                     }
                   >
@@ -218,12 +228,12 @@ function OrderDetail() {
                 </div>
                 <span>Nominal: {rupiah(order.total)}</span>
               </div>
-              {order.rejection_reason && (
+              {order.rejectionReason && (
                 <p className="error-text mb-4">
-                  Bukti ditolak: {order.rejection_reason}. Silakan unggah ulang.
+                  Bukti ditolak: {order.rejectionReason}. Silakan unggah ulang.
                 </p>
               )}
-              {order.proof_submitted_at && (
+              {order.proofSubmittedAt && (
                 <p className="helper mb-4">
                   Bukti telah diterima dan menunggu pemeriksaan admin. Status tetap BELUM LUNAS
                   sampai disetujui.
@@ -234,30 +244,30 @@ function OrderDetail() {
                 <Upload />
                 {busy
                   ? "Mengunggah..."
-                  : order.proof_path
+                  : order.proofPath
                     ? "Kirim Ulang Bukti"
                     : "Kirim Bukti Transfer"}
               </Button>
             </div>
           )}
-          {order.payment_status === "LUNAS" && (
+          {order.paymentStatus === "LUNAS" && (
             <div className="alert-box success">
               Pembayaran telah diverifikasi pada{" "}
-              {order.verified_at ? dateLabel(order.verified_at) : "tanggal tercatat"}.
+              {order.verifiedAt ? dateLabel(order.verifiedAt) : "tanggal tercatat"}.
             </div>
           )}
           {order.delivery === "pickup" &&
-            order.pickup_ready &&
-            order.payment_status === "LUNAS" &&
-            !order.picked_up_at &&
+            order.pickupReady &&
+            order.paymentStatus === "LUNAS" &&
+            !order.pickedUpAt &&
             qr && (
               <div className="mt-8 text-center">
                 <h2 className="display">BUKTI PENGAMBILAN</h2>
                 <p className="helper">
-                  {order.customer_name} · {order.order_number}
+                  {order.customerName} · {order.orderNumber}
                 </p>
                 <img src={qr} className="qr-image" alt="QR pengambilan sekali pakai" />
-                <p className="helper break-all">{order.pickup_token}</p>
+                <p className="helper break-all">{order.pickupToken}</p>
                 <Button
                   variant="outline"
                   className="mt-4"
@@ -268,10 +278,10 @@ function OrderDetail() {
                 </Button>
               </div>
             )}
-          {order.picked_up_at && (
+          {order.pickedUpAt && (
             <div className="alert-box">
-              Barang sudah diambil pada {dateLabel(order.picked_up_at)}. Bukti pengambilan tidak
-              dapat digunakan lagi.
+              Barang sudah diambil pada {dateLabel(order.pickedUpAt)}. Bukti pengambilan tidak dapat
+              digunakan lagi.
             </div>
           )}
           <div className="mt-7 border-t border-border pt-5">

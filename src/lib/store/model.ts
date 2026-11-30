@@ -1,8 +1,40 @@
-import type { Database, Json } from "@/integrations/supabase/types";
-export type Product = Database["public"]["Tables"]["products"]["Row"];
-export type Order = Database["public"]["Tables"]["orders"]["Row"];
-export type Settings = Database["public"]["Tables"]["store_settings"]["Row"];
+import type {
+  Product as PrismaProduct,
+  ProductVariant as PrismaVariant,
+  Order as PrismaOrder,
+} from "@prisma/client";
+
 export type Variant = { label: string; price: number };
+export type VariantGroup = { group: string; options: Variant[] };
+
+export type Product = Omit<
+  PrismaProduct,
+  "description" | "imageUrl" | "priceGrosir" | "grosirMin" | "minimum" | "days"
+> & {
+  description: string;
+  imageUrl: string;
+  priceGrosir: number | null;
+  grosirMin: number;
+  minimum: number;
+  days: number;
+  variantGroups?: VariantGroup[];
+  variants?: PrismaVariant[];
+};
+
+export type Order = PrismaOrder;
+
+export type Settings = {
+  id: number;
+  name: string;
+  whatsapp: string;
+  address: string;
+  hours: string;
+  bank: string;
+  bankAccount: string;
+  bankOwner: string;
+  shippingFee: number | null;
+};
+
 export type OrderItem = {
   name: string;
   quantity: number;
@@ -12,93 +44,123 @@ export type OrderItem = {
   specs: Record<string, string>;
   design_path: string | null;
 };
+
 export const rupiah = (value: number) => "Rp" + new Intl.NumberFormat("id-ID").format(value);
-export const dateLabel = (value: string) =>
+export const dateLabel = (value: string | Date) =>
   new Intl.DateTimeFormat("id-ID", {
     day: "numeric",
     month: "long",
     year: "numeric",
     timeZone: "Asia/Jakarta",
   }).format(new Date(value));
-export function variantsOf(value: Json): Variant[] {
+
+export function variantsOf(value: unknown): Variant[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((v) =>
     typeof v === "object" &&
     v !== null &&
     !Array.isArray(v) &&
-    typeof v["label"] === "string" &&
-    typeof v["price"] === "number"
-      ? [{ label: v["label"], price: v["price"] }]
+    typeof (v as Record<string, unknown>)["label"] === "string" &&
+    typeof (v as Record<string, unknown>)["price"] === "number"
+      ? [{ label: (v as { label: string }).label, price: (v as { price: number }).price }]
       : [],
   );
 }
-export function itemsOf(value: Json): OrderItem[] {
+
+export function itemsOf(value: unknown): OrderItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((v) => {
     if (
       typeof v !== "object" ||
       v === null ||
       Array.isArray(v) ||
-      typeof v["name"] !== "string" ||
-      typeof v["quantity"] !== "number" ||
-      typeof v["price"] !== "number" ||
-      typeof v["extra"] !== "number"
+      typeof (v as Record<string, unknown>)["name"] !== "string" ||
+      typeof (v as Record<string, unknown>)["quantity"] !== "number" ||
+      typeof (v as Record<string, unknown>)["price"] !== "number" ||
+      typeof (v as Record<string, unknown>)["extra"] !== "number"
     )
       return [];
+    const rec = v as Record<string, unknown>;
     const specs: Record<string, string> = {};
-    const raw = v["specs"];
+    const raw = rec["specs"];
     if (raw && typeof raw === "object" && !Array.isArray(raw))
       for (const [k, val] of Object.entries(raw)) if (typeof val === "string") specs[k] = val;
     return [
       {
-        name: v["name"],
-        quantity: v["quantity"],
-        price: v["price"],
-        extra: v["extra"],
-        variant: typeof v["variant"] === "string" ? v["variant"] : "Standar",
+        name: rec["name"] as string,
+        quantity: rec["quantity"] as number,
+        price: rec["price"] as number,
+        extra: rec["extra"] as number,
+        variant: typeof rec["variant"] === "string" ? (rec["variant"] as string) : "Standar",
         specs,
-        design_path: typeof v["design_path"] === "string" ? v["design_path"] : null,
+        design_path: typeof rec["design_path"] === "string" ? (rec["design_path"] as string) : null,
       },
     ];
   });
 }
-export function calculate(
-  product: Pick<Product, "price" | "minimum" | "variants">,
+
+/** Pilih harga satuan atau grosir berdasarkan quantity. */
+export function unitPriceOf(
+  product: Pick<Product, "price" | "priceGrosir" | "grosirMin">,
   quantity: number,
-  variantIndex: number,
+): number {
+  if (product.price === null) throw new Error("Harga perlu dikonfirmasi admin");
+  if (
+    product.priceGrosir !== null &&
+    product.priceGrosir !== undefined &&
+    quantity >= product.grosirMin
+  )
+    return product.priceGrosir;
+  return product.price;
+}
+
+/** Estimasi pengerjaan (hari) berdasarkan jumlah pesanan. */
+export function estimateOf(quantity: number): string {
+  if (quantity >= 12) return "7 hari";
+  if (quantity >= 6) return "5–6 hari";
+  if (quantity >= 2) return "4–5 hari";
+  return "2–3 hari";
+}
+
+/**
+ * Hitung total satu baris.
+ * `extraPerUnit` = total tambahan harga varian per pcs (dari semua grup terpilih).
+ */
+export function calculate(
+  product: Pick<Product, "price" | "priceGrosir" | "grosirMin" | "minimum">,
+  quantity: number,
+  extraPerUnit: number,
 ) {
   if (product.price === null) throw new Error("Harga perlu dikonfirmasi admin");
   if (!Number.isInteger(quantity) || quantity < product.minimum || quantity > 10000)
     throw new Error(`Minimum order ${product.minimum} pcs`);
-  const variants = variantsOf(product.variants);
-  const variant = variants[variantIndex];
-  if (variants.length && !variant) throw new Error("Varian tidak valid");
-  const subtotal = product.price * quantity;
-  const extras = (variant?.price ?? 0) * quantity;
-  return { subtotal, extras, total: subtotal + extras };
+  const unit = unitPriceOf(product, quantity);
+  const subtotal = unit * quantity;
+  const extras = extraPerUnit * quantity;
+  return { unit, subtotal, extras, total: subtotal + extras };
 }
+
 export const MAX_FILE_SIZE = 50 * 1024 * 1024;
 export function validateFile(file: Pick<File, "size" | "type">) {
   if (!["image/jpeg", "image/png", "application/pdf"].includes(file.type))
     throw new Error("Gunakan file JPG, PNG, atau PDF");
   if (file.size > MAX_FILE_SIZE) throw new Error("Ukuran file maksimal 50 MB");
 }
+
 export function canCollect(
-  order: Pick<
-    Order,
-    "payment_status" | "delivery" | "pickup_ready" | "picked_up_at" | "pickup_token"
-  >,
+  order: Pick<Order, "paymentStatus" | "delivery" | "pickupReady" | "pickedUpAt" | "pickupToken">,
   token: string,
 ) {
   return (
-    order.payment_status === "LUNAS" &&
+    order.paymentStatus === "LUNAS" &&
     order.delivery === "pickup" &&
-    order.pickup_ready &&
-    !order.picked_up_at &&
-    !!order.pickup_token &&
-    order.pickup_token === token
+    order.pickupReady &&
+    !order.pickedUpAt &&
+    !!order.pickupToken &&
+    order.pickupToken === token
   );
 }
+
 export const metadata = (title: string, description: string) => ({
   meta: [
     { title: `${title} — Schizo ScreenPrinting` },
@@ -109,6 +171,7 @@ export const metadata = (title: string, description: string) => ({
     { name: "twitter:card", content: "summary_large_image" },
   ],
 });
+
 export const whatsappUrl = (
   number: string,
   message = "Halo Schizo ScreenPrinting, saya ingin konsultasi custom printing.",

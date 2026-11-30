@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Mail } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { adminCheck } from "@/lib/store/queries";
-export function AuthForm({ register = false }: { register?: boolean }) {
+import { login, register } from "@/lib/fns/auth.functions";
+
+export function AuthForm({ register: isRegister = false }: { register?: boolean }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -13,6 +14,8 @@ export function AuthForm({ register = false }: { register?: boolean }) {
   const [error, setError] = useState("");
   const [reset, setReset] = useState(false);
   const navigate = useNavigate();
+  const qc = useQueryClient();
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -20,26 +23,15 @@ export function AuthForm({ register = false }: { register?: boolean }) {
     setMessage("");
     try {
       if (reset) {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: window.location.origin + "/reset-password",
-        });
-        if (error) throw error;
-        setMessage("Jika akun terdaftar, tautan pengaturan password akan dikirim ke email kamu.");
-      } else if (register) {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: window.location.origin, data: { full_name: name } },
-        });
-        if (error) throw error;
-        if (!data.session)
-          setMessage("Periksa email kamu dan klik tautan konfirmasi untuk mengaktifkan akun.");
-        else await navigate({ to: "/dashboard" });
+        setMessage("Fitur reset password via email belum tersedia di mode lokal. Hubungi admin.");
+      } else if (isRegister) {
+        const res = await register({ data: { name, email, password } });
+        await qc.invalidateQueries();
+        await navigate({ to: res.role === "admin" ? "/admin" : "/dashboard" });
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-        const admin = await adminCheck();
-        await navigate({ to: admin ? "/admin" : "/dashboard" });
+        const res = await login({ data: { email, password } });
+        await qc.invalidateQueries();
+        await navigate({ to: res.role === "admin" ? "/admin" : "/dashboard" });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tidak dapat masuk. Coba lagi.");
@@ -47,16 +39,17 @@ export function AuthForm({ register = false }: { register?: boolean }) {
       setBusy(false);
     }
   }
+
   return (
     <div className="auth-layout">
       <span className="eyebrow text-primary">WELCOME TO SCHIZO</span>
       <h1 className="display mt-3">
-        {reset ? "ATUR PASSWORD." : register ? "JADI BAGIAN SCHIZO." : "SELAMAT DATANG."}
+        {reset ? "ATUR PASSWORD." : isRegister ? "JADI BAGIAN SCHIZO." : "SELAMAT DATANG."}
       </h1>
       <p>
         {reset
-          ? "Masukkan email akun untuk menerima tautan pengaturan password."
-          : register
+          ? "Masukkan email akun untuk bantuan pengaturan password."
+          : isRegister
             ? "Buat akun untuk menyimpan pesanan dan desain kamu."
             : "Masuk untuk melanjutkan pesanan kamu."}
       </p>
@@ -72,7 +65,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
         </p>
       )}
       <form onSubmit={(e) => void submit(e)}>
-        {register && !reset && (
+        {isRegister && !reset && (
           <div className="field-group">
             <label className="form-label" htmlFor="name">
               Nama lengkap
@@ -113,11 +106,11 @@ export function AuthForm({ register = false }: { register?: boolean }) {
               className="field"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              autoComplete={register ? "new-password" : "current-password"}
+              autoComplete={isRegister ? "new-password" : "current-password"}
               minLength={8}
               required
             />
-            {!register && (
+            {!isRegister && (
               <Button
                 type="button"
                 variant="link"
@@ -130,7 +123,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
           </div>
         )}
         <Button type="submit" className="w-full h-11" disabled={busy}>
-          {busy ? "Mohon tunggu..." : reset ? "Kirim Tautan" : register ? "Daftar" : "Masuk"}
+          {busy ? "Mohon tunggu..." : reset ? "Kirim" : isRegister ? "Daftar" : "Masuk"}
           <ArrowRight />
         </Button>
       </form>
@@ -145,7 +138,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
           >
             Kembali ke Masuk
           </Button>
-        ) : register ? (
+        ) : isRegister ? (
           <>
             Sudah punya akun?{" "}
             <Link to="/auth" className="text-primary">

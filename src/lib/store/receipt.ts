@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
 import { itemsOf, rupiah, dateLabel, type Order, type Settings } from "./model";
+
 export async function downloadReceipt(order: Order, settings: Settings, pickup = false) {
   const doc = new jsPDF();
   let y = 22;
@@ -16,13 +17,14 @@ export async function downloadReceipt(order: Order, settings: Settings, pickup =
   doc.setFontSize(10);
   y += 10;
   for (const line of [
-    order.order_number,
-    dateLabel(order.created_at),
-    `Pelanggan: ${order.customer_name}`,
+    order.orderNumber,
+    dateLabel(order.createdAt),
+    `Pelanggan: ${order.customerName}`,
     `WhatsApp: ${order.whatsapp}`,
-    `Pembayaran: ${order.payment_status}`,
+    `Pembayaran: ${order.paymentStatus.replace("_", " ")}`,
     `Metode: Transfer ${settings.bank}`,
-    order.verified_at ? `Verifikasi: ${dateLabel(order.verified_at)}` : "",
+    order.estimateDays ? `Estimasi: ${order.estimateDays}` : "",
+    order.verifiedAt ? `Verifikasi: ${dateLabel(order.verifiedAt)}` : "",
   ]) {
     if (line) {
       doc.text(line, 20, y);
@@ -56,8 +58,8 @@ export async function downloadReceipt(order: Order, settings: Settings, pickup =
     doc.text(rupiah(val), 185, y, { align: "right" });
     y += 8;
   }
-  if (pickup && order.pickup_token) {
-    const qr = await QRCode.toDataURL(order.pickup_token, { width: 240 });
+  if (pickup && order.pickupToken) {
+    const qr = await QRCode.toDataURL(order.pickupToken, { width: 240 });
     if (y > 200) {
       doc.addPage();
       y = 20;
@@ -65,7 +67,7 @@ export async function downloadReceipt(order: Order, settings: Settings, pickup =
     doc.addImage(qr, "PNG", 20, y, 45, 45);
     doc.setFontSize(8);
     doc.text("Kode pengambilan sekali pakai:", 70, y + 12);
-    doc.text(order.pickup_token, 70, y + 20);
+    doc.text(order.pickupToken, 70, y + 20);
     y += 53;
   }
   if (y > 240) {
@@ -76,5 +78,5 @@ export async function downloadReceipt(order: Order, settings: Settings, pickup =
   doc.text(doc.splitTextToSize(settings.address, 170), 20, y + 5);
   doc.text(`WhatsApp: ${settings.whatsapp}`, 20, y + 22);
   doc.text("Terima kasih telah membuat karya bersama Schizo.", 20, y + 31);
-  doc.save(`${order.order_number}${pickup ? "-pengambilan" : ""}.pdf`);
+  doc.save(`${order.orderNumber}${pickup ? "-pengambilan" : ""}.pdf`);
 }

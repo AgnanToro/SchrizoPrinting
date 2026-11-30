@@ -1,13 +1,15 @@
 import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState, useRef, useEffect } from "react";
 import { Link } from "@tanstack/react-router";
 import { Search, Check, X, FileText, PackageCheck, ScanLine, CameraOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AdminNav } from "./dashboard-nav";
-import { supabase } from "@/integrations/supabase/client";
 import { ordersQuery } from "@/lib/store/queries";
+import { adminOrderAction } from "@/lib/fns/admin";
 import { rupiah, dateLabel, itemsOf, canCollect, type Order } from "@/lib/store/model";
+
 export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" | "pickup" }) {
   const { data: orders } = useSuspenseQuery(ordersQuery);
   const [search, setSearch] = useState("");
@@ -20,10 +22,13 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
   const videoRef = useRef<HTMLVideoElement>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const qc = useQueryClient();
+  const actionFn = useServerFn(adminOrderAction);
   const current = orders.find((o) => o.id === selected?.id) ?? selected;
+
   useEffect(() => {
     return () => stopRef.current?.();
   }, []);
+
   useEffect(() => {
     if (!scanning || !videoRef.current) return;
     let disposed = false;
@@ -53,16 +58,14 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
       stopRef.current?.();
     };
   }, [scanning]);
-  async function viewFile(path: string, inline = false) {
-    const { data, error } = await supabase.storage.from("order-files").createSignedUrl(path, 300);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    if (inline) setProofUrl(data.signedUrl);
-    else window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+
+  function viewFile(path: string, inline = false) {
+    const url = `/uploads/${path}`;
+    if (inline) setProofUrl(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
   }
-  async function action(type: string) {
+
+  async function action(type: "approve" | "reject" | "ready" | "collect") {
     if (!current) return;
     if (type === "reject" && reason.trim().length < 3) {
       toast.error("Alasan penolakan wajib diisi");
@@ -73,15 +76,15 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
       return;
     }
     setBusy(true);
-    const { error } = await supabase.rpc("admin_order_action", {
-      _id: current.id,
-      _action: type,
-      _reason: reason,
-      ...(type === "collect" ? { _token: token.trim() } : {}),
-    });
-    setBusy(false);
-    if (error) toast.error(error.message);
-    else {
+    try {
+      await actionFn({
+        data: {
+          id: current.id,
+          action: type,
+          reason,
+          ...(type === "collect" ? { token: token.trim() } : {}),
+        },
+      });
       toast.success(
         type === "approve"
           ? "Pembayaran disetujui"
@@ -94,17 +97,23 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
       await qc.invalidateQueries({ queryKey: ["orders"] });
       setReason("");
       setToken("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal");
+    } finally {
+      setBusy(false);
     }
   }
+
   const filtered = orders.filter(
     (o) =>
       (mode === "payments"
-        ? o.payment_status === "BELUM LUNAS" && !!o.proof_submitted_at
+        ? o.paymentStatus === "BELUM_LUNAS" && !!o.proofSubmittedAt
         : mode === "pickup"
           ? o.delivery === "pickup"
           : true) &&
-      `${o.order_number} ${o.customer_name}`.toLowerCase().includes(search.toLowerCase()),
+      `${o.orderNumber} ${o.customerName}`.toLowerCase().includes(search.toLowerCase()),
   );
+
   return (
     <section className="section">
       <div className="wrap">
@@ -142,24 +151,24 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
               {filtered.map((o) => (
                 <tr key={o.id}>
                   <td>
-                    <strong>{o.order_number}</strong>
-                    <p className="helper">{dateLabel(o.created_at)}</p>
+                    <strong>{o.orderNumber}</strong>
+                    <p className="helper">{dateLabel(o.createdAt)}</p>
                   </td>
                   <td>
-                    {o.customer_name}
+                    {o.customerName}
                     <p className="helper">{o.whatsapp}</p>
                   </td>
                   <td>{rupiah(o.total)}</td>
                   <td>
-                    <span className={`status ${o.payment_status === "LUNAS" ? "paid" : "unpaid"}`}>
-                      {o.payment_status}
+                    <span className={`status ${o.paymentStatus === "LUNAS" ? "paid" : "unpaid"}`}>
+                      {o.paymentStatus.replace("_", " ")}
                     </span>
                   </td>
                   <td>
                     {mode === "pickup"
-                      ? o.picked_up_at
+                      ? o.pickedUpAt
                         ? "Sudah diambil"
-                        : o.pickup_ready
+                        : o.pickupReady
                           ? "Siap diambil"
                           : "Belum siap"
                       : o.delivery === "pickup"
@@ -200,9 +209,9 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
           <div className="mt-8 border-t border-border pt-7">
             <div className="section-header">
               <div>
-                <h2 className="display text-3xl">{current.order_number}</h2>
+                <h2 className="display text-3xl">{current.orderNumber}</h2>
                 <p className="helper">
-                  {current.customer_name} · {current.whatsapp}
+                  {current.customerName} · {current.whatsapp}
                 </p>
               </div>
               <Button
@@ -234,7 +243,7 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                           variant="link"
                           size="sm"
                           className="px-0"
-                          onClick={() => i.design_path && void viewFile(i.design_path)}
+                          onClick={() => i.design_path && viewFile(i.design_path)}
                         >
                           <FileText />
                           Lihat File Desain
@@ -249,6 +258,8 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                     : "Ambil di workshop"}
                   <br />
                   {current.notes}
+                  <br />
+                  Estimasi pengerjaan: {current.estimateDays}
                 </p>
                 <Button asChild variant="outline" className="mt-5">
                   <Link to="/orders/$id" params={{ id: current.id }}>
@@ -258,16 +269,13 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                 {current.delivery === "pickup" && (
                   <div className="mt-7">
                     <h3 className="font-semibold mb-4">Pengambilan barang</h3>
-                    {current.picked_up_at ? (
-                      <p className="helper">
-                        Sudah diambil {dateLabel(current.picked_up_at)}.<br />
-                        Operator: {current.picked_up_by}
-                      </p>
-                    ) : current.payment_status !== "LUNAS" ? (
+                    {current.pickedUpAt ? (
+                      <p className="helper">Sudah diambil {dateLabel(current.pickedUpAt)}.</p>
+                    ) : current.paymentStatus !== "LUNAS" ? (
                       <div className="alert-box">
                         Pembayaran belum lunas. Pengambilan tidak dapat dikonfirmasi.
                       </div>
-                    ) : !current.pickup_ready ? (
+                    ) : !current.pickupReady ? (
                       <Button disabled={busy} onClick={() => void action("ready")}>
                         <PackageCheck />
                         Tandai Siap Diambil
@@ -315,11 +323,11 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                 <p className="helper mb-4">
                   Nominal pesanan: <strong>{rupiah(current.total)}</strong>
                 </p>
-                {current.proof_path ? (
+                {current.proofPath ? (
                   <>
                     <Button
                       variant="outline"
-                      onClick={() => current.proof_path && void viewFile(current.proof_path, true)}
+                      onClick={() => current.proofPath && viewFile(current.proofPath, true)}
                     >
                       <FileText />
                       Buka Bukti Transfer
@@ -334,7 +342,7 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                         >
                           Buka ukuran penuh ↗
                         </a>
-                        {current.proof_path.endsWith(".pdf") ? (
+                        {current.proofPath.endsWith(".pdf") ? (
                           <iframe
                             title="Bukti transfer PDF"
                             src={proofUrl}
@@ -353,7 +361,7 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                 ) : (
                   <p className="helper">Pelanggan belum mengunggah bukti transfer.</p>
                 )}
-                {current.payment_status === "BELUM LUNAS" && current.proof_path && (
+                {current.paymentStatus === "BELUM_LUNAS" && current.proofPath && (
                   <>
                     <div className="alert-box">
                       Periksa nominal dan transaksi pada rekening bank sebelum menyetujui
@@ -395,14 +403,12 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                     </div>
                   </>
                 )}
-                {current.rejection_reason && (
-                  <p className="error-text mt-4">Alasan penolakan: {current.rejection_reason}</p>
+                {current.rejectionReason && (
+                  <p className="error-text mt-4">Alasan penolakan: {current.rejectionReason}</p>
                 )}
-                {current.verified_at && (
+                {current.verifiedAt && (
                   <div className="alert-box success">
-                    Diverifikasi {dateLabel(current.verified_at)}
-                    <br />
-                    Operator: {current.verified_by}
+                    Diverifikasi {dateLabel(current.verifiedAt)}
                   </div>
                 )}
               </div>

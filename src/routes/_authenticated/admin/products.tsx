@@ -1,20 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
 import { Plus, Pencil, Trash2, Save, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AdminNav } from "@/components/store/dashboard-nav";
-import { supabase } from "@/integrations/supabase/client";
-import { metadata, rupiah, variantsOf, type Product, type Variant } from "@/lib/store/model";
+import { metadata, rupiah } from "@/lib/store/model";
+import { adminListProducts, adminSaveProduct, adminDeleteProduct } from "@/lib/fns/admin";
+
 const productsQuery = queryOptions({
   queryKey: ["admin-products"],
-  queryFn: async () => {
-    const { data, error } = await supabase.from("products").select("*").order("name").limit(100);
-    if (error) throw error;
-    return data;
-  },
+  queryFn: () => adminListProducts(),
 });
+
 export const Route = createFileRoute("/_authenticated/admin/products")({
   head: () =>
     metadata(
@@ -24,6 +23,8 @@ export const Route = createFileRoute("/_authenticated/admin/products")({
   loader: ({ context }) => context.queryClient.ensureQueryData(productsQuery),
   component: Products,
 });
+
+type VariantRow = { group: string; label: string; price: number };
 type Form = {
   id: string | null;
   name: string;
@@ -32,12 +33,15 @@ type Form = {
   kind: string;
   description: string;
   price: string;
+  priceGrosir: string;
+  grosirMin: number;
   minimum: number;
   days: number;
-  image_url: string;
+  imageUrl: string;
   active: boolean;
-  variants: Variant[];
+  variants: VariantRow[];
 };
+
 const empty: Form = {
   id: null,
   name: "",
@@ -46,58 +50,91 @@ const empty: Form = {
   kind: "shirt",
   description: "",
   price: "",
-  minimum: 12,
-  days: 7,
-  image_url: "",
+  priceGrosir: "",
+  grosirMin: 12,
+  minimum: 1,
+  days: 3,
+  imageUrl: "",
   active: true,
   variants: [],
 };
+
 function Products() {
   const { data: products } = useSuspenseQuery(productsQuery);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const qc = useQueryClient();
-  function edit(p: Product) {
+  const saveFn = useServerFn(adminSaveProduct);
+  const deleteFn = useServerFn(adminDeleteProduct);
+
+  function edit(p: (typeof products)[number]) {
     setForm({
-      ...p,
+      id: p.id,
+      name: p.name,
+      slug: p.slug,
+      category: p.category,
+      kind: p.kind,
+      description: p.description,
       price: p.price === null ? "" : String(p.price),
-      variants: variantsOf(p.variants),
+      priceGrosir: p.priceGrosir === null ? "" : String(p.priceGrosir),
+      grosirMin: p.grosirMin,
+      minimum: p.minimum,
+      days: p.days,
+      imageUrl: p.imageUrl,
+      active: p.active,
+      variants: p.variants.map((v) => ({ group: v.groupName, label: v.label, price: v.price })),
     });
   }
+
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!form) return;
     setBusy(true);
-    const { id, ...values } = form;
-    const payload = { ...values, price: form.price === "" ? null : Number(form.price) };
-    const response = id
-      ? await supabase.from("products").update(payload).eq("id", id)
-      : await supabase.from("products").insert(payload);
-    setBusy(false);
-    if (response.error) {
-      toast.error(response.error.message);
-      return;
+    try {
+      await saveFn({
+        data: {
+          id: form.id,
+          name: form.name,
+          slug: form.slug,
+          category: form.category,
+          kind: form.kind,
+          description: form.description,
+          price: form.price === "" ? null : Number(form.price),
+          priceGrosir: form.priceGrosir === "" ? null : Number(form.priceGrosir),
+          grosirMin: form.grosirMin,
+          minimum: form.minimum,
+          days: form.days,
+          imageUrl: form.imageUrl,
+          active: form.active,
+          variants: form.variants.filter((v) => v.group && v.label),
+        },
+      });
+      toast.success("Produk disimpan");
+      setForm(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin-products"] }),
+        qc.invalidateQueries({ queryKey: ["catalog"] }),
+      ]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menyimpan");
+    } finally {
+      setBusy(false);
     }
-    setForm(null);
-    toast.success("Produk disimpan");
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ["admin-products"] }),
-      qc.invalidateQueries({ queryKey: ["catalog"] }),
-    ]);
   }
-  async function remove(p: Product) {
-    if (
-      !window.confirm(`Hapus ${p.name}? Produk yang digunakan dalam keranjang tidak dapat dihapus.`)
-    )
+
+  async function remove(p: (typeof products)[number]) {
+    if (!window.confirm(`Hapus ${p.name}? Produk yang dipakai di keranjang tidak dapat dihapus.`))
       return;
-    const { error } = await supabase.from("products").delete().eq("id", p.id);
-    if (error) toast.error("Produk belum dapat dihapus. Nonaktifkan produk melalui Edit.");
-    else {
+    try {
+      await deleteFn({ data: { id: p.id } });
       toast.success("Produk dihapus");
       await qc.invalidateQueries({ queryKey: ["admin-products"] });
       await qc.invalidateQueries({ queryKey: ["catalog"] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Produk belum dapat dihapus");
     }
   }
+
   return (
     <section className="section">
       <div className="wrap">
@@ -177,7 +214,7 @@ function Products() {
                   value={form.kind}
                   onChange={(e) => setForm({ ...form, kind: e.target.value })}
                 >
-                  <option value="shirt">Kaos (ukuran dan sablon)</option>
+                  <option value="shirt">Kaos</option>
                   <option value="cap">Topi</option>
                   <option value="mug">Mug</option>
                   <option value="other">Lainnya</option>
@@ -185,7 +222,7 @@ function Products() {
               </div>
               <div className="field-group">
                 <label className="form-label" htmlFor="price">
-                  Harga dasar / pcs (Rp)
+                  Harga satuan / pcs (Rp)
                 </label>
                 <input
                   id="price"
@@ -195,11 +232,39 @@ function Products() {
                   value={form.price}
                   onChange={(e) => setForm({ ...form, price: e.target.value })}
                 />
-                <p className="helper">Kosongkan untuk produk yang membutuhkan penawaran.</p>
+                <p className="helper">Kosongkan untuk produk penawaran.</p>
+              </div>
+              <div className="field-group">
+                <label className="form-label" htmlFor="priceGrosir">
+                  Harga grosir / pcs (Rp)
+                </label>
+                <input
+                  id="priceGrosir"
+                  type="number"
+                  min={0}
+                  className="field"
+                  value={form.priceGrosir}
+                  onChange={(e) => setForm({ ...form, priceGrosir: e.target.value })}
+                />
+                <p className="helper">Kosongkan bila tidak ada harga grosir.</p>
+              </div>
+              <div className="field-group">
+                <label className="form-label" htmlFor="grosirMin">
+                  Minimum grosir (pcs)
+                </label>
+                <input
+                  id="grosirMin"
+                  type="number"
+                  min={1}
+                  required
+                  className="field"
+                  value={form.grosirMin}
+                  onChange={(e) => setForm({ ...form, grosirMin: Number(e.target.value) })}
+                />
               </div>
               <div className="field-group">
                 <label className="form-label" htmlFor="minimum">
-                  Minimum order
+                  Minimum order (pcs)
                 </label>
                 <input
                   id="minimum"
@@ -213,7 +278,7 @@ function Products() {
               </div>
               <div className="field-group">
                 <label className="form-label" htmlFor="days">
-                  Estimasi hari
+                  Estimasi dasar (hari)
                 </label>
                 <input
                   id="days"
@@ -252,20 +317,36 @@ function Products() {
               <input
                 id="image-url"
                 className="field"
-                value={form.image_url}
-                onChange={(e) => setForm({ ...form, image_url: e.target.value })}
+                value={form.imageUrl}
+                onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
               />
-              <p className="helper">
-                Unggah foto baru menunggu izin penyimpanan publik workspace. Foto katalog awal tetap
-                tersedia.
-              </p>
             </div>
-            <h3 className="font-semibold mt-7 mb-4">Varian & tambahan per pcs</h3>
+            <h3 className="font-semibold mt-7 mb-1">Varian & tambahan per pcs</h3>
+            <p className="helper mb-4">
+              Kelompokkan opsi dengan nama grup yang sama (contoh: Ukuran Kaos, Sisi & Ukuran
+              Sablon).
+            </p>
             {form.variants.map((v, i) => (
-              <div className="flex items-center gap-3 mb-3" key={i}>
+              <div className="flex flex-wrap items-center gap-3 mb-3" key={i}>
                 <input
-                  className="field"
+                  className="field max-w-48"
+                  aria-label={`Grup varian ${i + 1}`}
+                  placeholder="Grup"
+                  required
+                  value={v.group}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      variants: form.variants.map((x, n) =>
+                        n === i ? { ...x, group: e.target.value } : x,
+                      ),
+                    })
+                  }
+                />
+                <input
+                  className="field flex-1"
                   aria-label={`Nama varian ${i + 1}`}
+                  placeholder="Label opsi"
                   required
                   value={v.label}
                   onChange={(e) =>
@@ -310,7 +391,10 @@ function Products() {
               type="button"
               variant="outline"
               onClick={() =>
-                setForm({ ...form, variants: [...form.variants, { label: "", price: 0 }] })
+                setForm({
+                  ...form,
+                  variants: [...form.variants, { group: "", label: "", price: 0 }],
+                })
               }
             >
               <Plus />
@@ -330,7 +414,8 @@ function Products() {
               <tr>
                 <th>Produk</th>
                 <th>Kategori</th>
-                <th>Harga</th>
+                <th>Satuan</th>
+                <th>Grosir</th>
                 <th>Min.</th>
                 <th>Aktif</th>
                 <th />
@@ -341,12 +426,15 @@ function Products() {
                 <tr key={p.id}>
                   <td>
                     <div className="flex gap-3 items-center">
-                      {p.image_url && <img src={p.image_url} alt="" />}
+                      {p.imageUrl && <img src={p.imageUrl} alt="" />}
                       <strong>{p.name}</strong>
                     </div>
                   </td>
                   <td>{p.category}</td>
                   <td>{p.price === null ? "Penawaran" : rupiah(p.price)}</td>
+                  <td>
+                    {p.priceGrosir === null ? "—" : `${rupiah(p.priceGrosir)} (≥${p.grosirMin})`}
+                  </td>
                   <td>{p.minimum}</td>
                   <td>{p.active ? "Ya" : "Tidak"}</td>
                   <td>

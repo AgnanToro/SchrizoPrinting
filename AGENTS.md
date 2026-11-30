@@ -33,8 +33,16 @@ use the editor.
 
 ## Application architecture
 
-- Keep public catalogue reads in a server function with a publishable client and TanStack Query loaders; SSR must never use privileged credentials for public data.
-- Keep signed-in pages under the client-only authenticated layout and admin checks in database policies/RPCs; a page guard alone is not authorization.
-- Keep pricing and order lifecycle transitions transactional in database RPCs; checkout must use current catalogue prices and pickup redemption must be atomic.
-- Keep private design/proof files in owner-prefixed storage paths and generated media as asset pointers; customer files must not be public.
-- Keep shared store models and validation in src/lib/store, reusable views in src/components/store, and visual styles/tokens in src/styles.css; this separates rules from presentation.
+- Backend is fully local: **Prisma + MySQL (Laragon)**, self-managed cookie sessions. Supabase is no longer used.
+- Server-only helpers live in `src/server/` (`db.ts`, `auth.ts`, `products.ts`). Files containing `createServerFn` live in `src/lib/fns/` (must NOT be under `src/server/**`, which the build blocks from the client bundle).
+- Authorization is enforced in each server function (`requireUser` / `requireAdmin`); a route guard alone is not authorization.
+- Pricing is tiered (satuan vs grosir by quantity) and computed server-side during checkout inside a Prisma transaction; never trust client totals.
+- Estimate duration is derived from quantity (`estimateOf`) and stored on the order.
+- Uploaded design/proof files are written to `public/uploads/<userId>/`; paths are owner-prefixed and validated server-side.
+
+## Local setup
+
+1. Start MySQL (Laragon), create DB `schizo`, set `DATABASE_URL` in `.env`.
+2. `npm run db:migrate` then `npm run db:seed` (seeds products + admin `iqbalcholvin03@gmail.com` / `admin12345`).
+3. `npm run dev`. Change the seeded admin password after first login.
+

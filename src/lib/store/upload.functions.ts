@@ -1,10 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { validateFile } from "./model";
+import { writeFile, mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { requireUser } from "@/server/auth";
+import { validateFile } from "@/lib/store/model";
+
 export const uploadOrderFile = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
   .inputValidator((data: FormData) => data)
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data }) => {
+    const user = await requireUser();
     const file = data.get("file");
     if (!(file instanceof File)) throw new Error("Pilih file terlebih dahulu");
     validateFile(file);
@@ -18,10 +22,12 @@ export const uploadOrderFile = createServerFn({ method: "POST" })
       (file.type === "image/jpeg" && jpg)
     ))
       throw new Error("Isi file tidak sesuai format JPG, PNG, atau PDF");
-    const path = `${context.userId}/${crypto.randomUUID()}.${pdf ? "pdf" : png ? "png" : "jpg"}`;
-    const { error } = await context.supabase.storage
-      .from("order-files")
-      .upload(path, file, { contentType: file.type, upsert: false });
-    if (error) throw new Error("File gagal disimpan. Silakan coba lagi.");
-    return path;
+
+    const ext = pdf ? "pdf" : png ? "png" : "jpg";
+    const relPath = `${user.id}/${randomUUID()}.${ext}`;
+    const absDir = path.join(process.cwd(), "public", "uploads", user.id);
+    await mkdir(absDir, { recursive: true });
+    const buffer = Buffer.from(await file.arrayBuffer());
+    await writeFile(path.join(process.cwd(), "public", "uploads", relPath), buffer);
+    return relPath;
   });
