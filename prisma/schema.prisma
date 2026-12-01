@@ -122,6 +122,8 @@ model Order {
   subtotal      Int
   extras        Int           @default(0)
   shipping      Int           @default(0)
+  shippingPaid  Boolean       @default(false) @map("shipping_paid")
+  trackingNumber String       @default("") @map("tracking_number")
   total         Int
   estimateDays  String        @map("estimate_days") @default("")
   paymentStatus PaymentStatus @default(BELUM_LUNAS) @map("payment_status")

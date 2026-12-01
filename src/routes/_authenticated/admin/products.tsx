@@ -7,7 +7,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AdminNav } from "@/components/store/dashboard-nav";
 import { metadata, rupiah } from "@/lib/store/model";
-import { adminListProducts, adminSaveProduct, adminDeleteProduct, adminUploadProductImage } from "@/lib/fns/admin";
+import {
+  adminListProducts,
+  adminSaveProduct,
+  adminDeleteProduct,
+  adminUploadProductImage,
+} from "@/lib/fns/admin";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
 
@@ -157,7 +162,10 @@ function Products() {
         r.onload = () => {
           const result = r.result as string;
           const b64 = result.split(",")[1];
-          if (b64 === undefined) { reject(new Error("Gagal membaca file")); return; }
+          if (b64 === undefined) {
+            reject(new Error("Gagal membaca file"));
+            return;
+          }
           resolve(b64);
         };
         r.onerror = () => reject(new Error("Gagal membaca file"));
@@ -197,7 +205,12 @@ function Products() {
       <div className="wrap">
         <div className="section-header">
           <h1 className="display text-5xl">KELOLA PRODUK.</h1>
-          <Button onClick={() => { setForm({ ...empty }); setPreview(null); }}>
+          <Button
+            onClick={() => {
+              setForm({ ...empty });
+              setPreview(null);
+            }}
+          >
             <Plus />
             Tambah Produk
           </Button>
@@ -215,7 +228,10 @@ function Products() {
                 variant="ghost"
                 size="icon"
                 aria-label="Tutup editor"
-                onClick={() => { setForm(null); setPreview(null); }}
+                onClick={() => {
+                  setForm(null);
+                  setPreview(null);
+                }}
               >
                 <X />
               </Button>

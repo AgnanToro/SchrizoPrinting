@@ -2,7 +2,7 @@ import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, useRef, useEffect } from "react";
 import { Link } from "@tanstack/react-router";
-import { Search, Check, X, FileText, PackageCheck, ScanLine, CameraOff } from "lucide-react";
+import { Search, Check, X, FileText, PackageCheck, ScanLine, CameraOff, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AdminNav } from "./dashboard-nav";
@@ -16,6 +16,8 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
   const [selected, setSelected] = useState<Order | null>(null);
   const [reason, setReason] = useState("");
   const [token, setToken] = useState("");
+  const [shippingFee, setShippingFee] = useState("");
+  const [tracking, setTracking] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [proofUrl, setProofUrl] = useState("");
@@ -65,7 +67,7 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
     else window.open(url, "_blank", "noopener,noreferrer");
   }
 
-  async function action(type: "approve" | "reject" | "ready" | "collect") {
+  async function action(type: "approve" | "reject" | "ready" | "collect" | "shipping") {
     if (!current) return;
     if (type === "reject" && reason.trim().length < 3) {
       toast.error("Alasan penolakan wajib diisi");
@@ -73,6 +75,10 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
     }
     if (type === "collect" && !canCollect(current, token.trim())) {
       toast.error("Kode tidak cocok, pembayaran belum lunas, atau barang sudah diambil.");
+      return;
+    }
+    if (type === "shipping" && shippingFee.trim() === "") {
+      toast.error("Isi nominal ongkir (isi 0 jika COD / dibayar penerima).");
       return;
     }
     setBusy(true);
@@ -83,6 +89,9 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
           action: type,
           reason,
           ...(type === "collect" ? { token: token.trim() } : {}),
+          ...(type === "shipping"
+            ? { shipping: Number(shippingFee), tracking: tracking.trim() }
+            : {}),
         },
       });
       toast.success(
@@ -92,7 +101,9 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
             ? "Bukti ditolak dengan alasan"
             : type === "ready"
               ? "Bukti pengambilan diaktifkan"
-              : "Pengambilan dikonfirmasi",
+              : type === "shipping"
+                ? "Ongkir & resi disimpan"
+                : "Pengambilan dikonfirmasi",
       );
       await qc.invalidateQueries({ queryKey: ["orders"] });
       setReason("");
@@ -184,6 +195,8 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                         setProofUrl("");
                         setReason("");
                         setToken("");
+                        setShippingFee(o.shipping ? String(o.shipping) : "");
+                        setTracking(o.trackingNumber);
                       }}
                     >
                       Detail
@@ -266,6 +279,45 @@ export function AdminOrders({ mode = "orders" }: { mode?: "orders" | "payments" 
                     Lihat Struk Digital
                   </Link>
                 </Button>
+                {current.delivery === "shipping" && (
+                  <div className="mt-7">
+                    <h3 className="font-semibold mb-4">Input ongkir & resi</h3>
+                    <p className="helper mb-4">
+                      Isi setelah paket dipacking dan ditimbang. Nominal ongkir ditanggung penerima
+                      (COD), isi 0 jika ongkir dibayar langsung di ekspedisi.
+                    </p>
+                    <label className="form-label" htmlFor="shipping-fee">
+                      Nominal ongkir (Rp)
+                    </label>
+                    <input
+                      id="shipping-fee"
+                      className="field"
+                      type="number"
+                      min={0}
+                      value={shippingFee}
+                      onChange={(e) => setShippingFee(e.target.value)}
+                      placeholder="0"
+                    />
+                    <label className="form-label mt-4" htmlFor="tracking">
+                      Nomor resi
+                    </label>
+                    <input
+                      id="tracking"
+                      className="field"
+                      value={tracking}
+                      onChange={(e) => setTracking(e.target.value)}
+                      placeholder="Opsional, isi jika sudah dikirim"
+                    />
+                    <Button
+                      className="mt-4"
+                      disabled={busy || shippingFee.trim() === ""}
+                      onClick={() => void action("shipping")}
+                    >
+                      <Truck />
+                      Simpan Ongkir & Resi
+                    </Button>
+                  </div>
+                )}
                 {current.delivery === "pickup" && (
                   <div className="mt-7">
                     <h3 className="font-semibold mb-4">Pengambilan barang</h3>

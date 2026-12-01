@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { prisma } from "@/server/db";
 import { toProductSerializable } from "@/server/products";
 import { requireUser } from "@/server/auth";
-import { unitPriceOf, estimateOf, type Product } from "@/lib/store/model";
+import { unitPriceOf, estimateOf, COURIERS, type Product } from "@/lib/store/model";
 
 export type CartLine = {
   id: string;
@@ -96,15 +96,12 @@ export const checkoutCart = createServerFn({ method: "POST" })
     if (data.delivery !== "pickup" && data.delivery !== "shipping")
       throw new Error("Metode pengiriman tidak valid");
 
-    const settings = await prisma.storeSetting.findUnique({ where: { id: 1 } });
-    let shipping = 0;
+    let courier = "";
     if (data.delivery === "shipping") {
       if (data.address.trim().length < 10) throw new Error("Alamat pengiriman minimal 10 karakter");
-      if (settings?.shippingFee == null)
-        throw new Error(
-          "Ongkir perlu dikonfirmasi admin. Hubungi WhatsApp atau pilih ambil di workshop.",
-        );
-      shipping = settings.shippingFee;
+      const chosen = COURIERS.find((c) => c.value === data.courier);
+      if (!chosen) throw new Error("Pilih ekspedisi pengiriman");
+      courier = chosen.value;
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -154,13 +151,13 @@ export const checkoutCart = createServerFn({ method: "POST" })
           whatsapp: data.whatsapp.trim(),
           address: data.delivery === "shipping" ? data.address.trim() : "",
           delivery: data.delivery,
-          courier: data.courier,
+          courier,
           notes: data.notes,
           items: lineItems,
           subtotal,
           extras,
-          shipping,
-          total: subtotal + extras + shipping,
+          shipping: 0,
+          total: subtotal + extras,
           estimateDays: estimate,
         },
       });

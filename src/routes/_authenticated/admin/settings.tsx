@@ -86,7 +86,7 @@ function Settings() {
           ))}
           <div className="field-group">
             <label className="form-label" htmlFor="shipping-fee">
-              Ongkir sesuai kesepakatan (Rp)
+              Ongkir default (Rp, opsional)
             </label>
             <input
               id="shipping-fee"
@@ -97,7 +97,8 @@ function Settings() {
               onChange={(e) => setShipping(e.target.value)}
             />
             <p className="helper">
-              Kosongkan jika belum dikonfirmasi. Nilai berlaku untuk seluruh checkout ekspedisi.
+              Ongkir COD ditanggung penerima dan tidak masuk total transfer. Nilai ini hanya
+              referensi; nominal final diisi per pesanan saat dipacking.
             </p>
           </div>
           <Button disabled={busy}>

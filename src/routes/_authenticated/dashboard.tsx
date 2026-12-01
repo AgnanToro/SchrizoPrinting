@@ -72,7 +72,7 @@ function Dashboard() {
             <p>Karya pertama kamu dimulai di sini.</p>
             <Button asChild>
               <Link to="/products">
-                 Lihat Semua Produk <ArrowRight />
+                Lihat Semua Produk <ArrowRight />
               </Link>
             </Button>
           </div>

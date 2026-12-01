@@ -2,11 +2,11 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
-import { ShoppingBag, Trash2, ArrowRight, MapPin, Truck, MessageCircle } from "lucide-react";
+import { ShoppingBag, Trash2, ArrowRight, MapPin, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { catalogQuery, cartQuery, profileQuery } from "@/lib/store/queries";
-import { metadata, calculate, estimateOf, rupiah, whatsappUrl } from "@/lib/store/model";
+import { metadata, calculate, estimateOf, rupiah, COURIERS, courierLabel } from "@/lib/store/model";
 import { checkoutCart, removeCartItem } from "@/lib/fns/store";
 
 export const Route = createFileRoute("/_authenticated/checkout")({
@@ -35,7 +35,7 @@ function Checkout() {
   const [whatsapp, setWhatsapp] = useState(profile.whatsapp);
   const [address, setAddress] = useState(profile.address);
   const [delivery, setDelivery] = useState<"pickup" | "shipping">("pickup");
-  const [courier, setCourier] = useState("");
+  const [courier, setCourier] = useState(COURIERS[0]?.value ?? "JNE");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const qc = useQueryClient();
@@ -58,8 +58,7 @@ function Checkout() {
       }
     }
   }
-  const shipping = delivery === "pickup" ? 0 : settings.shippingFee;
-  const total = subtotal + extras + (shipping ?? 0);
+  const total = subtotal + extras;
 
   async function remove(id: string) {
     await removeFn({ data: { id } });
@@ -99,10 +98,7 @@ function Checkout() {
         <Button asChild className="inline-flex items-center justify-center gap-2">
           <Link to="/products">
             <span>Pilih Produk</span>
-            <ArrowRight
-      className="!h-5 !w-5 !text-white shrink-0"
-              aria-hidden="true"
-            />
+            <ArrowRight className="!h-5 !w-5 !text-white shrink-0" aria-hidden="true" />
           </Link>
         </Button>
       </div>
@@ -113,7 +109,7 @@ function Checkout() {
       <div className="page-head">
         <div className="wrap">
           <h1 className="display">SELANGKAH LAGI.</h1>
-          <p>Periksa pesanan dan tentukan cara menerima karyamu.</p>
+          <p>Lengkapi informasi pemesanan dan pilih metode penerimaan barang.</p>
         </div>
       </div>
       <section className="section">
@@ -182,6 +178,23 @@ function Checkout() {
             ) : (
               <>
                 <div className="field-group">
+                  <label className="form-label" htmlFor="courier">
+                    Pilih ekspedisi
+                  </label>
+                  <select
+                    id="courier"
+                    className="field"
+                    value={courier}
+                    onChange={(e) => setCourier(e.target.value)}
+                  >
+                    {COURIERS.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label} — {c.note}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field-group">
                   <label className="form-label" htmlFor="address">
                     Alamat pengiriman lengkap
                   </label>
@@ -194,36 +207,13 @@ function Checkout() {
                     onChange={(e) => setAddress(e.target.value)}
                   />
                 </div>
-                <div className="field-group">
-                  <label className="form-label" htmlFor="courier">
-                    Jasa pengiriman
-                  </label>
-                  <input
-                    id="courier"
-                    className="field"
-                    value={courier}
-                    onChange={(e) => setCourier(e.target.value)}
-                    placeholder="Jasa pengiriman sesuai kesepakatan admin"
-                  />
+                <div className="alert-box">
+                  <strong>Ongkir ditanggung penerima (COD).</strong>
+                  <br />
+                  Ongkir baru pasti setelah pesanan dipacking dan ditimbang. Admin mengisi nominal
+                  ongkir serta nomor resi di panel pesanan sebelum pengiriman. Transfer sekarang
+                  cukup harga produk saja.
                 </div>
-                {shipping === null && (
-                  <div className="alert-box">
-                    Ongkir belum tersedia. Konsultasikan alamat dan jasa pengiriman dengan admin
-                    sebelum checkout.
-                    <a
-                      href={whatsappUrl(
-                        settings.whatsapp,
-                        `Halo Schizo, mohon konfirmasi ongkir untuk alamat ${address}.`,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 text-primary mt-2"
-                    >
-                      <MessageCircle className="size-4" />
-                      Konfirmasi Ongkir
-                    </a>
-                  </div>
-                )}
               </>
             )}
             <div className="field-group">
@@ -237,12 +227,16 @@ function Checkout() {
                 onChange={(e) => setNotes(e.target.value)}
               />
             </div>
-            <Button className="w-full h-11" disabled={busy || shipping === null}>
+            <Button
+              className="w-full h-11"
+              disabled={busy || (delivery === "shipping" && !courier)}
+            >
               {busy ? "Membuat pesanan..." : "Buat Pesanan & Lanjut Bayar"}
               <ArrowRight />
             </Button>
             <p className="helper">
               Pembayaran transfer {settings.bank}. Pesanan belum lunas sampai diverifikasi admin.
+              Ongkir tidak termasuk total transfer.
             </p>
           </form>
           <aside className="checkout-summary">
@@ -280,15 +274,19 @@ function Checkout() {
               </div>
               <div className="summary-row">
                 <span>Ongkir</span>
-                <span>{shipping === null ? "Konfirmasi admin" : rupiah(shipping)}</span>
+                <span>{delivery === "pickup" ? "Tanpa ongkir" : "COD, dibayar penerima"}</span>
+              </div>
+              <div className="summary-row">
+                <span>Ekspedisi</span>
+                <span>{delivery === "pickup" ? "Ambil di workshop" : courierLabel(courier)}</span>
               </div>
               <div className="summary-row">
                 <span>Estimasi pengerjaan</span>
                 <span>{estimateOf(maxQty)}</span>
               </div>
               <div className="summary-total">
-                <span>Total</span>
-                <span>{shipping === null ? "Belum final" : rupiah(total)}</span>
+                <span>Total transfer</span>
+                <span>{rupiah(total)}</span>
               </div>
             </div>
             <p className="helper mt-4">Harga diperiksa kembali saat pesanan dibuat.</p>

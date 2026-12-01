@@ -23,6 +23,24 @@ export type Product = Omit<
 
 export type Order = PrismaOrder;
 
+export type Courier = { value: string; label: string; note: string };
+
+/** Pilihan kurir. Ongkir ditanggung penerima saat barang diserahkan ke ekspedisi (COD / DFOD). */
+export const COURIERS: Courier[] = [
+  { value: "JNE", label: "JNE", note: "Ongkir dibayar penerima" },
+  { value: "J&T (DFOD)", label: "J&T DFOD", note: "Bayar ongkir di tujuan" },
+  { value: "SiCepat", label: "SiCepat", note: "Ongkir dibayar penerima" },
+  {
+    value: "Kurir Instan (Grab/Gojek)",
+    label: "Kurir Instan (Grab/Gojek)",
+    note: "Ongkir dibayar penerima",
+  },
+  { value: "Kargo", label: "Kargo", note: "Untuk paket berat / grosir, ongkir dibayar penerima" },
+];
+
+export const courierLabel = (value: string) =>
+  COURIERS.find((c) => c.value === value)?.label ?? value;
+
 export type Settings = {
   id: number;
   name: string;

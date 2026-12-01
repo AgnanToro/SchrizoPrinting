@@ -23,6 +23,10 @@ export async function downloadReceipt(order: Order, settings: Settings, pickup =
     `WhatsApp: ${order.whatsapp}`,
     `Pembayaran: ${order.paymentStatus.replace("_", " ")}`,
     `Metode: Transfer ${settings.bank}`,
+    order.delivery === "shipping"
+      ? `Ekspedisi: ${order.courier} (ongkir COD penerima)`
+      : "Penerimaan: Ambil di workshop",
+    order.trackingNumber ? `No. resi: ${order.trackingNumber}` : "",
     order.estimateDays ? `Estimasi: ${order.estimateDays}` : "",
     order.verifiedAt ? `Verifikasi: ${dateLabel(order.verifiedAt)}` : "",
   ]) {
@@ -51,8 +55,8 @@ export async function downloadReceipt(order: Order, settings: Settings, pickup =
   for (const [label, val] of [
     ["Subtotal produk", order.subtotal],
     ["Tambahan varian", order.extras],
-    ["Ongkir", order.shipping],
-    ["TOTAL", order.total],
+    ["Ongkir (COD penerima)", order.shipping],
+    ["TOTAL TRANSFER", order.total],
   ] as const) {
     doc.text(label, 20, y);
     doc.text(rupiah(val), 185, y, { align: "right" });

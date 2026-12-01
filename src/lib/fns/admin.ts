@@ -26,10 +26,7 @@ export const adminUploadProductImage = createServerFn({ method: "POST" })
     // Verify magic bytes
     const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
     const isPng =
-      buffer[0] === 0x89 &&
-      buffer[1] === 0x50 &&
-      buffer[2] === 0x4e &&
-      buffer[3] === 0x47;
+      buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
     if (!isJpeg && !isPng) {
       throw new Error("Hanya JPG dan PNG yang diizinkan");
     }
@@ -138,9 +135,11 @@ export const adminOrderAction = createServerFn({ method: "POST" })
   .inputValidator(
     (data: {
       id: string;
-      action: "approve" | "reject" | "ready" | "collect";
+      action: "approve" | "reject" | "ready" | "collect" | "shipping";
       reason?: string;
       token?: string;
+      shipping?: number;
+      tracking?: string;
     }) => data,
   )
   .handler(async ({ data }) => {
@@ -187,6 +186,17 @@ export const adminOrderAction = createServerFn({ method: "POST" })
       await prisma.order.update({
         where: { id: order.id },
         data: { pickedUpAt: new Date(), pickedUpBy: admin.id, pickupToken: null },
+      });
+    } else if (data.action === "shipping") {
+      if (order.delivery !== "shipping") throw new Error("Pesanan ini bukan ekspedisi");
+      const shipping = Math.max(0, Math.round(data.shipping ?? 0));
+      const tracking = (data.tracking ?? "").trim();
+      if (!Number.isInteger(shipping)) throw new Error("Nominal ongkir tidak valid");
+      if (tracking && !/^[A-Za-z0-9-]{4,40}$/.test(tracking))
+        throw new Error("Nomor resi tidak valid");
+      await prisma.order.update({
+        where: { id: order.id },
+        data: { shipping, trackingNumber: tracking },
       });
     } else {
       throw new Error("Tindakan tidak valid");

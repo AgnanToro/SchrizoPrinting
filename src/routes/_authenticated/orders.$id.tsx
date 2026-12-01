@@ -150,7 +150,7 @@ function OrderDetail() {
               <br />
               {dateLabel(order.createdAt)}
               <br />
-              {order.delivery === "pickup" ? "Ambil di Workshop" : "Ekspedisi"}
+              {order.delivery === "pickup" ? "Ambil di Workshop" : `Ekspedisi ${order.courier}`}
               {order.estimateDays && (
                 <>
                   <br />
@@ -197,8 +197,18 @@ function OrderDetail() {
             </div>
             <div className="summary-row">
               <span>Ongkir</span>
-              <span>{rupiah(order.shipping)}</span>
+              <span>
+                {order.shipping > 0
+                  ? `${rupiah(order.shipping)} · COD penerima`
+                  : "COD, ditanggung penerima"}
+              </span>
             </div>
+            {order.trackingNumber && (
+              <div className="summary-row">
+                <span>No. resi</span>
+                <span>{order.trackingNumber}</span>
+              </div>
+            )}
             <div className="summary-total">
               <span>Total pembayaran</span>
               <span>{rupiah(order.total)}</span>
@@ -226,7 +236,7 @@ function OrderDetail() {
                     <Copy />
                   </Button>
                 </div>
-                <span>Nominal: {rupiah(order.total)}</span>
+                <span>Nominal: {rupiah(order.total)} (harga produk, tanpa ongkir)</span>
               </div>
               {order.rejectionReason && (
                 <p className="error-text mb-4">

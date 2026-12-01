@@ -45,13 +45,11 @@ function Index() {
                 CHARACTER.
               </span>
             </h1>
-            <p>
-              Custom kaos, apparel, dan merchandise untuk personal, komunitas, maupun brand.
-            </p>
+            <p>Custom kaos, apparel, dan merchandise untuk personal, komunitas, maupun brand.</p>
             <div className="hero-buttons">
               <Button asChild className="hero-button">
                 <Link to="/products">
-                   Lihat Semua Produk <ArrowUpRight />
+                  Lihat Semua Produk <ArrowUpRight />
                 </Link>
               </Button>
               <Button asChild variant="outline" className="hero-button hero-secondary">
