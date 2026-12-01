@@ -9,6 +9,7 @@ export const categories = [
   "Merchandise",
   "Outerwear & Tas",
   "Layanan",
+  "Produk Lainnya",
 ];
 export function ProductCard({ product, index = 1 }: { product: Product; index?: number }) {
   return (

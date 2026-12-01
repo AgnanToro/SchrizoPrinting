@@ -2,10 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, useRef, type FormEvent, type ChangeEvent } from "react";
-import { Plus, Pencil, Trash2, Save, X, Upload } from "lucide-react";
+import { Plus, Pencil, Trash2, Save, X, Upload, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AdminNav } from "@/components/store/dashboard-nav";
+import { TablePagination } from "@/components/store/table-pagination";
+import { removeSolidBackgroundToPng } from "@/lib/image-bg";
 import { metadata, rupiah } from "@/lib/store/model";
 import {
   adminListProducts,
@@ -69,8 +71,14 @@ const empty: Form = {
 function Products() {
   const { data: products } = useSuspenseQuery(productsQuery);
   const [form, setForm] = useState<Form | null>(null);
+  const [search, setSearch] = useState("");
+  const [catFilter, setCatFilter] = useState("Semua");
+  const [activeFilter, setActiveFilter] = useState<"all" | "active" | "inactive">("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [autoRemoveBg, setAutoRemoveBg] = useState(true);
   const [preview, setPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
@@ -151,33 +159,35 @@ function Products() {
 
     setUploading(true);
     try {
-      // Show preview
-      const reader = new FileReader();
-      reader.onload = (evt) => setPreview(evt.target?.result as string);
-      reader.readAsDataURL(file);
+      let base64: string;
+      let mimeType = file.type;
 
-      // Upload to server
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => {
-          const result = r.result as string;
-          const b64 = result.split(",")[1];
-          if (b64 === undefined) {
-            reject(new Error("Gagal membaca file"));
-            return;
-          }
-          resolve(b64);
-        };
-        r.onerror = () => reject(new Error("Gagal membaca file"));
-        r.readAsDataURL(file);
-      });
+      if (autoRemoveBg) {
+        const processed = await removeSolidBackgroundToPng(file);
+        base64 = processed.base64;
+        mimeType = "image/png";
+        setPreview(processed.dataUrl);
+      } else {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result as string);
+          r.onerror = () => reject(new Error("Gagal membaca file"));
+          r.readAsDataURL(file);
+        });
+        setPreview(dataUrl);
+        base64 = dataUrl.split(",")[1] ?? "";
+      }
 
       const result = await uploadFn({
-        data: { base64, mimeType: file.type, fileName: file.name },
+        data: { base64, mimeType, fileName: file.name },
       });
 
       setForm({ ...form, imageUrl: result.path });
-      toast.success("Foto berhasil diunggah");
+      toast.success(
+        autoRemoveBg
+          ? "Foto berhasil diunggah dengan background transparan"
+          : "Foto berhasil diunggah",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal mengunggah foto");
       setPreview(form.imageUrl ? form.imageUrl : null);
@@ -272,7 +282,7 @@ function Products() {
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                 >
-                  {["Kaos & Atasan", "Merchandise", "Outerwear & Tas", "Layanan"].map((c) => (
+                  {["Kaos & Atasan", "Merchandise", "Outerwear & Tas", "Layanan", "Produk Lainnya"].map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -411,12 +421,28 @@ function Products() {
                   </Button>
                   <span className="text-xs text-muted-foreground">JPG / PNG, maks. 10 MB</span>
                 </div>
+                <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={autoRemoveBg}
+                    onChange={(e) => setAutoRemoveBg(e.target.checked)}
+                  />
+                  Hapus background otomatis (jadikan PNG transparan)
+                </label>
                 {preview && (
-                  <div className="relative w-24 h-24 rounded border border-border overflow-hidden bg-muted">
+                  <div
+                    className="relative w-24 h-24 rounded border border-border overflow-hidden"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(45deg, #e5e5e5 25%, transparent 25%), linear-gradient(-45deg, #e5e5e5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e5e5 75%), linear-gradient(-45deg, transparent 75%, #e5e5e5 75%)",
+                      backgroundSize: "12px 12px",
+                      backgroundPosition: "0 0, 0 6px, 6px -6px, -6px 0px",
+                    }}
+                  >
                     <img
                       src={preview}
                       alt="Pratinjau foto produk"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                     <button
                       type="button"
@@ -531,62 +557,135 @@ function Products() {
             </div>
           </form>
         )}
-        <div className="table-scroll">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Produk</th>
-                <th>Kategori</th>
-                <th>Satuan</th>
-                <th>Grosir</th>
-                <th>Min.</th>
-                <th>Aktif</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <div className="flex gap-3 items-center">
-                      {p.imageUrl && <img src={p.imageUrl} alt="" />}
-                      <strong>{p.name}</strong>
-                    </div>
-                  </td>
-                  <td>{p.category}</td>
-                  <td>{p.price === null ? "Penawaran" : rupiah(p.price)}</td>
-                  <td>
-                    {p.priceGrosir === null ? "—" : `${rupiah(p.priceGrosir)} (≥${p.grosirMin})`}
-                  </td>
-                  <td>{p.minimum}</td>
-                  <td>{p.active ? "Ya" : "Tidak"}</td>
-                  <td>
-                    <div className="flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title={`Edit ${p.name}`}
-                        aria-label={`Edit ${p.name}`}
-                        onClick={() => edit(p)}
-                      >
-                        <Pencil />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title={`Hapus ${p.name}`}
-                        aria-label={`Hapus ${p.name}`}
-                        onClick={() => void remove(p)}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="flex flex-wrap items-center gap-3 mb-6">
+          <label className="relative flex-1 min-w-[220px] max-w-sm">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 !h-4 !w-4 text-muted-foreground pointer-events-none" />
+            <input
+              className="field !pl-12"
+              aria-label="Cari produk"
+              placeholder="Cari nama atau slug produk..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          <select
+            aria-label="Filter kategori produk"
+            className="field !w-auto"
+            value={catFilter}
+            onChange={(e) => {
+              setCatFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            {["Semua", "Kaos & Atasan", "Merchandise", "Outerwear & Tas", "Layanan", "Produk Lainnya"].map(
+              (c) => (
+                <option key={c} value={c}>
+                  {c === "Semua" ? "Semua Kategori" : c}
+                </option>
+              ),
+            )}
+          </select>
+          <select
+            aria-label="Filter status aktif"
+            className="field !w-auto"
+            value={activeFilter}
+            onChange={(e) => {
+              setActiveFilter(e.target.value as "all" | "active" | "inactive");
+              setPage(1);
+            }}
+          >
+            <option value="all">Semua Status</option>
+            <option value="active">Aktif</option>
+            <option value="inactive">Nonaktif</option>
+          </select>
         </div>
+        {(() => {
+          const filtered = products.filter((p) => {
+            const matchCat = catFilter === "Semua" || p.category === catFilter;
+            const matchActive =
+              activeFilter === "all" || (activeFilter === "active" ? p.active : !p.active);
+            const matchSearch = `${p.name} ${p.slug} ${p.category}`
+              .toLowerCase()
+              .includes(search.toLowerCase());
+            return matchCat && matchActive && matchSearch;
+          });
+          const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+          const safePage = Math.min(page, totalPages);
+          const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+          return (
+            <>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Produk</th>
+                      <th>Kategori</th>
+                      <th>Satuan</th>
+                      <th>Grosir</th>
+                      <th>Min.</th>
+                      <th>Aktif</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginated.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <div className="flex gap-3 items-center">
+                            {p.imageUrl && <img src={p.imageUrl} alt="" />}
+                            <strong>{p.name}</strong>
+                          </div>
+                        </td>
+                        <td>{p.category}</td>
+                        <td>{p.price === null ? "Penawaran" : rupiah(p.price)}</td>
+                        <td>
+                          {p.priceGrosir === null
+                            ? "—"
+                            : `${rupiah(p.priceGrosir)} (≥${p.grosirMin})`}
+                        </td>
+                        <td>{p.minimum}</td>
+                        <td>{p.active ? "Ya" : "Tidak"}</td>
+                        <td>
+                          <div className="flex gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title={`Edit ${p.name}`}
+                              aria-label={`Edit ${p.name}`}
+                              onClick={() => edit(p)}
+                            >
+                              <Pencil />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title={`Hapus ${p.name}`}
+                              aria-label={`Hapus ${p.name}`}
+                              onClick={() => void remove(p)}
+                            >
+                              <Trash2 />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                total={filtered.length}
+                page={safePage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </>
+          );
+        })()}
       </div>
     </section>
   );

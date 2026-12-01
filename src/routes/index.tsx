@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Catalog } from "@/components/store/catalog";
+import { ProductionGallery } from "@/components/store/gallery";
 import { catalogQuery } from "@/lib/store/queries";
 import { metadata, whatsappUrl } from "@/lib/store/model";
 import workshop from "@/assets/workshop.asset.json";
@@ -156,6 +157,20 @@ function Index() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+      <section className="section border-t border-border bg-card">
+        <div className="wrap">
+          <div className="section-header">
+            <div>
+              <span className="eyebrow">PORTFOLIO WORKSHOP</span>
+              <h2 className="display">HASIL PRODUKSI KAMI.</h2>
+            </div>
+            <Link to="/about" hash="galeri" className="section-link">
+              Lihat Semua Galeri <ArrowRight />
+            </Link>
+          </div>
+          <ProductionGallery compact />
         </div>
       </section>
     </>

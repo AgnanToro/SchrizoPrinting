@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/server/db";
-import { requireAdmin } from "@/server/auth";
+import { hashPassword, requireAdmin } from "@/server/auth";
 import { estimateOf } from "@/lib/store/model";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -204,15 +204,154 @@ export const adminOrderAction = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const adminUpdateOrder = createServerFn({ method: "POST" })
+  .inputValidator(
+    (data: {
+      id: string;
+      customerName: string;
+      whatsapp: string;
+      address: string;
+      delivery: "pickup" | "shipping";
+      courier: string;
+      notes: string;
+      estimateDays: string;
+      paymentStatus: "BELUM_LUNAS" | "LUNAS";
+      shipping: number;
+      shippingPaid: boolean;
+      trackingNumber: string;
+    }) => data,
+  )
+  .handler(async ({ data }) => {
+    const admin = await requireAdmin();
+    const order = await prisma.order.findUnique({ where: { id: data.id } });
+    if (!order) throw new Error("Pesanan tidak ditemukan");
+
+    const customerName = data.customerName.trim();
+    const whatsapp = data.whatsapp.trim();
+    if (customerName.length < 2) throw new Error("Nama pemesan minimal 2 karakter");
+    if (!/^[+0-9 \-]{9,20}$/.test(whatsapp)) throw new Error("Nomor WhatsApp tidak valid");
+
+    const shipping = Math.max(0, Math.round(data.shipping));
+    const total = order.subtotal + order.extras + shipping;
+
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        customerName,
+        whatsapp,
+        address: data.delivery === "shipping" ? data.address.trim() : "",
+        delivery: data.delivery,
+        courier: data.delivery === "shipping" ? data.courier.trim() : "",
+        notes: data.notes.trim(),
+        estimateDays: data.estimateDays.trim(),
+        paymentStatus: data.paymentStatus,
+        verifiedAt: data.paymentStatus === "LUNAS" ? (order.verifiedAt ?? new Date()) : null,
+        verifiedById: data.paymentStatus === "LUNAS" ? (order.verifiedById ?? admin.id) : null,
+        shipping,
+        shippingPaid: data.shippingPaid,
+        trackingNumber: data.trackingNumber.trim(),
+        total,
+      },
+    });
+    return { ok: true };
+  });
+
+export const adminDeleteOrder = createServerFn({ method: "POST" })
+  .inputValidator((data: { id: string }) => data)
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    await prisma.order.delete({ where: { id: data.id } });
+    return { ok: true };
+  });
+
 export const adminListCustomers = createServerFn({ method: "GET" }).handler(async () => {
   await requireAdmin();
   const profiles = await prisma.profile.findMany({
     orderBy: { fullName: "asc" },
-    take: 200,
-    include: { user: { select: { email: true, role: true } } },
+    take: 1000,
+    include: { user: { select: { id: true, email: true, role: true } } },
   });
   return profiles;
 });
+
+export const adminSaveCustomer = createServerFn({ method: "POST" })
+  .inputValidator(
+    (data: {
+      userId: string | null;
+      email: string;
+      fullName: string;
+      whatsapp: string;
+      address: string;
+      role: "admin" | "customer";
+      password?: string;
+    }) => data,
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const email = data.email.trim().toLowerCase();
+    const fullName = data.fullName.trim();
+    const whatsapp = data.whatsapp.trim();
+    const address = data.address.trim();
+
+    if (!email.includes("@")) throw new Error("Email tidak valid");
+    if (fullName.length < 2) throw new Error("Nama lengkap minimal 2 karakter");
+
+    if (data.userId) {
+      const passwordData =
+        data.password && data.password.trim().length >= 6
+          ? { passwordHash: hashPassword(data.password.trim()) }
+          : {};
+      if (data.password && data.password.trim().length > 0 && data.password.trim().length < 6) {
+        throw new Error("Password baru minimal 6 karakter");
+      }
+      await prisma.user.update({
+        where: { id: data.userId },
+        data: {
+          email,
+          role: data.role,
+          ...passwordData,
+          profile: {
+            upsert: {
+              create: { fullName, whatsapp, address },
+              update: { fullName, whatsapp, address },
+            },
+          },
+        },
+      });
+      return { id: data.userId };
+    }
+
+    const password = (data.password ?? "").trim();
+    if (password.length < 6) throw new Error("Password minimal 6 karakter untuk akun baru");
+
+    const exists = await prisma.user.findUnique({ where: { email } });
+    if (exists) throw new Error("Email sudah terdaftar");
+
+    const created = await prisma.user.create({
+      data: {
+        email,
+        passwordHash: hashPassword(password),
+        role: data.role,
+        profile: {
+          create: { fullName, whatsapp, address },
+        },
+      },
+    });
+    return { id: created.id };
+  });
+
+export const adminDeleteCustomer = createServerFn({ method: "POST" })
+  .inputValidator((data: { userId: string }) => data)
+  .handler(async ({ data }) => {
+    const admin = await requireAdmin();
+    if (data.userId === admin.id) throw new Error("Tidak bisa menghapus akun admin yang sedang dipakai");
+    const orderCount = await prisma.order.count({ where: { userId: data.userId } });
+    if (orderCount > 0) {
+      throw new Error("Pelanggan memiliki riwayat pesanan sehingga tidak dapat dihapus");
+    }
+    await prisma.user.delete({ where: { id: data.userId } });
+    return { ok: true };
+  });
 
 /** Estimasi hari untuk tampilan (tidak butuh auth). */
 export const getEstimate = createServerFn({ method: "GET" })

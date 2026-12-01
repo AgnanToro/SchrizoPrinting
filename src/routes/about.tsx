@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { metadata } from "@/lib/store/model";
+import { ProductionGallery } from "@/components/store/gallery";
 import workshop from "@/assets/workshop.asset.json";
 export const Route = createFileRoute("/about")({
   head: () =>
@@ -42,6 +43,18 @@ function About() {
               desain bersama kami. Sederhana prosesnya, diperhatikan detailnya.
             </p>
           </div>
+        </div>
+      </section>
+      <section id="galeri" className="section border-t border-border bg-card">
+        <div className="wrap">
+          <div className="section-header">
+            <div>
+              <span className="eyebrow">PORTFOLIO WORKSHOP</span>
+              <h2 className="display">GALERI HASIL PRODUKSI.</h2>
+            </div>
+            <span className="helper">Klik foto untuk melihat detail hasil cetak.</span>
+          </div>
+          <ProductionGallery />
         </div>
       </section>
     </>
